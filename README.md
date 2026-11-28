@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"To achieve, you need thought. You have to know what you are doing and that's real power."* — **Ayn Rand**
+>  *"Fix the cause, not the symptom."* — **Steve Maguire**
 
 </div>
 <!-- quote-end -->

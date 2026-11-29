@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Fix the cause, not the symptom."* — **Steve Maguire**
+>  *"The best error message is the one that never shows up."* — **Thomas Fuchs**
 
 </div>
 <!-- quote-end -->

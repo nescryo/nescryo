@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The best error message is the one that never shows up."* — **Thomas Fuchs**
+>  *"Where there is no struggle, there is no strength."* — **Oprah Winfrey**
 
 </div>
 <!-- quote-end -->

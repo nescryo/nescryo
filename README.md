@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Where there is no struggle, there is no strength."* — **Oprah Winfrey**
+>  *"Programs must be written for people to read, and only incidentally for machines to execute."* — **Harold Abelson**
 
 </div>
 <!-- quote-end -->

@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Before software can be reusable it first has to be usable."* — **Ralph Johnson**
+>  *"The most effective way to do it, is to do it."* — **Amelia Earhart**
 
 </div>
 <!-- quote-end -->

@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The most effective way to do it, is to do it."* — **Amelia Earhart**
+>  *"Peace begins with a smile."* — **Mother Teresa**
 
 </div>
 <!-- quote-end -->

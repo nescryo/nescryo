@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"You have brains in your head. You have feet in your shoes. You can steer yourself any direction you choose."* — **Dr. Seuss**
+>  *"Life is growth. If we stop growing, technically and spiritually, we are as good as dead."* — **Morihei Ueshiba**
 
 </div>
 <!-- quote-end -->

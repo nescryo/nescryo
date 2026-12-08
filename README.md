@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Life is growth. If we stop growing, technically and spiritually, we are as good as dead."* — **Morihei Ueshiba**
+>  *"The degree of responsibility you take for your life determines how much change you can create in it."* — **Celestine Chua**
 
 </div>
 <!-- quote-end -->

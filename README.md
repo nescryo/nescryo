@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The degree of responsibility you take for your life determines how much change you can create in it."* — **Celestine Chua**
+>  *"Whether a fish lives in a clear stream or a water ditch, so long as it continues swimming forward, it will grow up beautifully."* — **Koro-sensei (Assassination Classroom)**
 
 </div>
 <!-- quote-end -->

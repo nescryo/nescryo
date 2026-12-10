@@ -326,6 +326,171 @@ function cellJitter(week, day, slot) {
 }
 
 /**
+ * Deterministic pseudo-random number in [0, 1) for staggering per-chibi micro-animations.
+ */
+function hash01(a, b, salt = 0) {
+  const n = Math.sin(a * 127.1 + b * 311.7 + salt * 74.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+/**
+ * C1-smooth periodic bell pulse in [0, 1], wrapping seamlessly across progress 0 <-> 1.
+ */
+function periodicPulse(progress, center, halfWidth) {
+  let d = Math.abs(progress - center);
+  if (d > 0.5) d = 1 - d;
+  if (d >= halfWidth) return 0;
+  return 0.5 * (1 + Math.cos((d / halfWidth) * Math.PI));
+}
+
+/**
+ * Returns normalized phase [0, 1) inside a wrapped periodic action window, or -1 if outside.
+ */
+function periodicWindowPhase(progress, start, duration) {
+  let rel = progress - start;
+  if (rel < 0) rel += 1;
+  if (rel >= duration) return -1;
+  return rel / duration;
+}
+
+const CHAR_MOTION_PROFILES = {
+  miku: {
+    bounceAmp: 0.017,
+    swayAmp: 0.015,
+    turnAmp: 0.055,
+    armIdleAmp: 0.11,
+    hairAmp: 0.13,
+    accentAmp: 0.0
+  },
+  teto: {
+    bounceAmp: 0.021,
+    swayAmp: 0.017,
+    turnAmp: 0.062,
+    armIdleAmp: 0.13,
+    hairAmp: 0.14,
+    accentAmp: 0.18
+  },
+  neru: {
+    bounceAmp: 0.012,
+    swayAmp: 0.011,
+    turnAmp: 0.048,
+    armIdleAmp: 0.07,
+    hairAmp: 0.10,
+    accentAmp: 0.0
+  },
+  rin: {
+    bounceAmp: 0.022,
+    swayAmp: 0.018,
+    turnAmp: 0.064,
+    armIdleAmp: 0.14,
+    hairAmp: 0.15,
+    accentAmp: 0.0
+  },
+  len: {
+    bounceAmp: 0.017,
+    swayAmp: 0.015,
+    turnAmp: 0.058,
+    armIdleAmp: 0.12,
+    hairAmp: 0.16,
+    accentAmp: 0.11
+  },
+  luka: {
+    bounceAmp: 0.011,
+    swayAmp: 0.012,
+    turnAmp: 0.042,
+    armIdleAmp: 0.08,
+    hairAmp: 0.045,
+    accentAmp: 0.0
+  }
+};
+
+function createEmptyAnimParts() {
+  return {
+    eyeL: { sy: 1 },
+    eyeR: { sy: 1 },
+    armL: { rx: 0, ry: 0, rz: 0 },
+    armR: { rx: 0, ry: 0, rz: 0 },
+    legL: { rx: 0, ry: 0, rz: 0 },
+    legR: { rx: 0, ry: 0, rz: 0 },
+    hairL: { rx: 0, ry: 0, rz: 0 },
+    hairR: { rx: 0, ry: 0, rz: 0 },
+    accentTop: { rx: 0, ry: 0, rz: 0 }
+  };
+}
+
+function resetAnimParts(parts) {
+  parts.eyeL.sy = 1;
+  parts.eyeR.sy = 1;
+  parts.armL.rx = 0; parts.armL.ry = 0; parts.armL.rz = 0;
+  parts.armR.rx = 0; parts.armR.ry = 0; parts.armR.rz = 0;
+  parts.legL.rx = 0; parts.legL.ry = 0; parts.legL.rz = 0;
+  parts.legR.rx = 0; parts.legR.ry = 0; parts.legR.rz = 0;
+  parts.hairL.rx = 0; parts.hairL.ry = 0; parts.hairL.rz = 0;
+  parts.hairR.rx = 0; parts.hairR.ry = 0; parts.hairR.rz = 0;
+  parts.accentTop.rx = 0; parts.accentTop.ry = 0; parts.accentTop.rz = 0;
+}
+
+function buildSlotAnimConfig(charKey, colIdx, slotIdx, stackH, royalTier) {
+  const isTop = slotIdx === stackH - 1;
+  const rAction = hash01(colIdx, slotIdx, 11);
+  let actionType = 'groove';
+  if (charKey === 'neru') {
+    actionType = rAction < 0.72 ? 'phoneCheck' : 'peek';
+  } else if (charKey === 'luka') {
+    actionType = rAction < 0.48 ? 'gracefulWave' : 'peek';
+  } else if (rAction < 0.28) {
+    actionType = 'waveR';
+  } else if (rAction < 0.52) {
+    actionType = 'waveL';
+  } else if (rAction < 0.72) {
+    actionType = 'cheer';
+  } else if (rAction < 0.88) {
+    actionType = 'peek';
+  } else {
+    actionType = 'groove';
+  }
+
+  const canBlink = hash01(colIdx, slotIdx, 12) < 0.28;
+  const blinkCenter = 0.07 + hash01(colIdx, slotIdx, 2) * 0.86;
+  const doubleBlink = canBlink && hash01(colIdx, slotIdx, 3) < 0.14;
+  const actionStart = hash01(colIdx, slotIdx, 4);
+  const peekDir = hash01(colIdx, slotIdx, 5) < 0.5 ? -1 : 1;
+  const phaseOffset =
+    colIdx * 0.44 + slotIdx * 0.62 + hash01(colIdx, slotIdx, 6) * 1.4;
+  const bounceHarmonic =
+    charKey === 'luka' || charKey === 'neru'
+      ? 1
+      : hash01(colIdx, slotIdx, 7) < 0.65
+        ? 2
+        : 1;
+
+  // Staggered mini-hop for lively top-of-stack chibis (calm Luka stays poised)
+  const canHop =
+    isTop &&
+    charKey !== 'luka' &&
+    (hash01(colIdx, slotIdx, 8) < (charKey === 'rin' || charKey === 'teto' ? 0.68 : 0.48));
+  const hopStart = (colIdx * 0.19 + hash01(colIdx, slotIdx, 9) * 0.25) % 1;
+  const hopHeight = royalTier !== 'none' ? 0.085 : 0.125;
+
+  return {
+    charKey,
+    isTop,
+    profile: CHAR_MOTION_PROFILES[charKey] || CHAR_MOTION_PROFILES.miku,
+    actionType,
+    actionStart,
+    peekDir,
+    canBlink,
+    blinkCenter,
+    doubleBlink,
+    phaseOffset,
+    bounceHarmonic,
+    canHop,
+    hopStart,
+    hopHeight
+  };
+}
+
+/**
  * Builds the Close-Up Character Showcase scene: Neru, Rin, Len, Teto, Luka, Miku + a 4-high stack!
  */
 function buildTrioShowcaseScene() {
@@ -750,7 +915,8 @@ function buildContributionGraphScene(weeks) {
         scaleX: 1.0,
         scaleY: 1.0,
         scaleZ: 1.0,
-        scale: 1.0
+        scale: 1.0,
+        parts: createEmptyAnimParts()
       };
 
       if (batches[charKey]) {
@@ -803,6 +969,7 @@ function buildContributionGraphScene(weeks) {
         basePosY: posY,
         baseRotY: rotY,
         baseRotZ: rotZ,
+        animCfg: buildSlotAnimConfig(charKey, i, s, stackH, royalTier),
         transform,
         royalAnchor,
         royalCape,
@@ -843,6 +1010,7 @@ function buildContributionGraphScene(weeks) {
           t.scaleX = 1;
           t.scaleY = 1;
           t.scaleZ = 1;
+          resetAnimParts(t.parts);
           if (slot.royalAnchor) {
             slot.royalAnchor.position.set(col.baseX, slot.basePosY, 0.04);
             slot.royalAnchor.rotation.set(0, slot.baseRotY, slot.baseRotZ, 'ZYX');
@@ -863,43 +1031,206 @@ function buildContributionGraphScene(weeks) {
     update(progress) {
       const omega = progress * Math.PI * 2;
 
-      // Subtle opposing studio rim sheen across hair & headphones
-      if (rimRightLight) rimRightLight.intensity = 1.25 * (1 + 0.07 * Math.sin(omega));
-      if (rimLeftLight) rimLeftLight.intensity = 0.72 * (1 - 0.07 * Math.sin(omega));
+      // Keep studio rim lights steady in graph mode so static pedestal/nameplate pixels compress cleanly
+      resetRimLights();
 
-      // Traveling LED socket pulse along the pedestal
+      // Subtle LED socket pulse on active columns only (inactive sockets stay static for WebP compression)
       for (const d of animatedDiscs) {
-        const colPhase = d.colIdx * 0.42;
-        const wave = 0.5 + 0.5 * Math.sin(2 * omega - colPhase);
         if (d.active) {
-          const boost = d.royalTier !== 'none' ? 0.40 : 0.34;
-          d.material.emissiveIntensity = d.baseEmissive * (0.82 + boost * wave);
+          const colPhase = d.colIdx * 0.42;
+          const wave = 0.5 + 0.5 * Math.sin(2 * omega - colPhase);
+          const boost = d.royalTier !== 'none' ? 0.36 : 0.24;
+          d.material.emissiveIntensity = d.baseEmissive * (0.86 + boost * wave);
         } else {
-          d.material.emissiveIntensity = d.baseEmissive * (0.88 + 0.24 * wave);
+          d.material.emissiveIntensity = d.baseEmissive;
         }
       }
 
-      // Gentle seamless stacked bounce, squash-stretch, sway, head-turn, and royal accessory sync
+      // Per-chibi staggered micro-motions: blinking, arm waves, signature hair/prop motion & top mini-hops
       for (const col of animatedColumns) {
-        const colPhase = col.colIdx * 0.42;
         let curX = col.baseX;
         let curY = 0.03;
 
         for (const slot of col.slots) {
-          const slotPhase = omega - colPhase - slot.slotIdx * 0.22;
-          const bounce = Math.cos(2 * slotPhase);
-          const sway = Math.sin(slotPhase);
+          const cfg = slot.animCfg;
+          const prof = cfg.profile;
+          const phase = omega - cfg.phaseOffset;
+          const bouncePhase = cfg.bounceHarmonic * omega - cfg.phaseOffset;
+          const bounce = Math.cos(bouncePhase);
+          const sway = Math.sin(phase);
 
-          const sy = 1 + bounce * 0.009;
+          // 1. Base squash-and-stretch & tower-safe sway
+          let sy = 1 + bounce * prof.bounceAmp;
+          const towerTiltScale = cfg.isTop ? 1.35 : 0.72;
+          let swayZ = -sway * prof.swayAmp * towerTiltScale;
+          let rotY = slot.baseRotY + Math.sin(phase + 0.45) * prof.turnAmp;
+          let rotX = bounce * (prof.bounceAmp * 0.65);
+          let hopY = 0;
+
+          // 2. Sparse asynchronous eye blink (~28% of chibis per loop so it stays subtle & natural)
+          let blinkAmt = 0;
+          if (cfg.canBlink) {
+            blinkAmt = periodicPulse(progress, cfg.blinkCenter, 0.030);
+            if (cfg.doubleBlink) {
+              const secondCenter = (cfg.blinkCenter + 0.095) % 1;
+              blinkAmt = Math.max(blinkAmt, periodicPulse(progress, secondCenter, 0.026));
+            }
+          }
+          const eyeScaleY = 1 - 0.90 * blinkAmt;
+
+          // 3. Base idle arm motion (subtle gentle swing)
+          let armLRz = -Math.sin(phase) * prof.armIdleAmp;
+          let armRRz = Math.sin(phase + 0.6) * prof.armIdleAmp;
+          let armLRx = Math.cos(phase) * 0.06;
+          let armRRx = -Math.cos(phase + 0.6) * 0.06;
+          let legLRx = 0;
+          let legRRx = 0;
+          let legLRz = 0;
+          let legRRz = 0;
+
+          // 4. Staggered per-chibi micro-action burst
+          const actionDur = cfg.actionType === 'phoneCheck' ? 0.36 : 0.32;
+          const actU = periodicWindowPhase(progress, cfg.actionStart, actionDur);
+          if (actU >= 0) {
+            const env = Math.sin(actU * Math.PI); // 0 -> 1 -> 0 smooth envelope
+            const envSmooth = env * env * (3 - 2 * env);
+
+            if (cfg.actionType === 'waveR') {
+              // Viewer-right arm lifts up (+rz) and waves cheerfully twice
+              const waveOsc = Math.sin(actU * Math.PI * 4);
+              armRRz += envSmooth * 0.62 + env * waveOsc * 0.24;
+              armRRx += envSmooth * 0.22;
+              swayZ += envSmooth * 0.028 * (cfg.isTop ? 1.2 : 0.65);
+              rotY += envSmooth * -0.08;
+            } else if (cfg.actionType === 'waveL') {
+              // Viewer-left arm lifts up (-rz) and waves cheerfully twice
+              const waveOsc = Math.sin(actU * Math.PI * 4);
+              armLRz -= envSmooth * 0.62 + env * waveOsc * 0.24;
+              armLRx += envSmooth * 0.22;
+              swayZ -= envSmooth * 0.028 * (cfg.isTop ? 1.2 : 0.65);
+              rotY += envSmooth * 0.08;
+            } else if (cfg.actionType === 'cheer') {
+              // Both stubby arms bounce up happily together
+              const wiggle = Math.sin(actU * Math.PI * 4) * 0.16;
+              armLRz -= envSmooth * 0.44 + env * wiggle;
+              armRRz += envSmooth * 0.44 - env * wiggle;
+              armLRx += envSmooth * 0.14;
+              armRRx += envSmooth * 0.14;
+              sy += env * Math.sin(actU * Math.PI * 2) * 0.014;
+            } else if (cfg.actionType === 'peek') {
+              // Curious head turn & subtle tilt
+              rotY += envSmooth * cfg.peekDir * 0.19;
+              swayZ += envSmooth * cfg.peekDir * 0.032 * (cfg.isTop ? 1.25 : 0.65);
+              rotX -= envSmooth * 0.028;
+            } else if (cfg.actionType === 'phoneCheck') {
+              // Neru raises her right arm (viewer-left, holding phone) & glances toward it
+              const tap = Math.sin(actU * Math.PI * 6) * 0.06;
+              armLRz -= envSmooth * 0.42 + env * tap;
+              armLRx += envSmooth * 0.34;
+              rotY -= envSmooth * 0.13;
+              rotX += envSmooth * 0.045;
+              swayZ += envSmooth * 0.024 * (cfg.isTop ? 1.2 : 0.65);
+            } else if (cfg.actionType === 'gracefulWave') {
+              // Luka's calm, serene soft wave
+              const slowWave = Math.sin(actU * Math.PI * 2);
+              armRRz += envSmooth * 0.42 + env * slowWave * 0.14;
+              armRRx += envSmooth * 0.16;
+              rotY += envSmooth * -0.07;
+              swayZ += envSmooth * 0.020 * (cfg.isTop ? 1.15 : 0.65);
+            } else {
+              // Groove: upbeat alternating arm swing
+              const grooveOsc = Math.sin(actU * Math.PI * 4);
+              armLRz -= env * grooveOsc * 0.24;
+              armRRz -= env * grooveOsc * 0.24;
+              swayZ += env * grooveOsc * 0.020 * (cfg.isTop ? 1.2 : 0.6);
+            }
+          }
+
+          // 5. Optional mini-hop exclusively for top-of-stack chibis (nobody stands above them!)
+          let hopAirborne = 0;
+          if (cfg.canHop) {
+            const hopU = periodicWindowPhase(progress, cfg.hopStart, 0.26);
+            if (hopU >= 0) {
+              if (hopU < 0.18) {
+                // Anticipation crouch squash
+                const q = Math.sin((hopU / 0.18) * Math.PI);
+                sy -= q * 0.042;
+                rotX += q * 0.04;
+              } else if (hopU < 0.80) {
+                // Smooth airborne arc
+                const airU = (hopU - 0.18) / 0.62;
+                hopAirborne = Math.sin(airU * Math.PI);
+                hopY = hopAirborne * cfg.hopHeight;
+                sy += Math.sin(airU * Math.PI * 2) * 0.024;
+                // Joyful arm lift & cute leg kick mid-air
+                armLRz -= hopAirborne * 0.38;
+                armRRz += hopAirborne * 0.38;
+                legLRx += hopAirborne * 0.26;
+                legRRx += hopAirborne * 0.26;
+                legLRz -= hopAirborne * 0.14;
+                legRRz += hopAirborne * 0.14;
+              } else {
+                // Soft landing plush squash
+                const landU = (hopU - 0.80) / 0.20;
+                const q = Math.sin(landU * Math.PI);
+                sy -= q * 0.048;
+                rotX += q * 0.035;
+              }
+            }
+          }
+
+          // 6. Secondary motion for character-specific hair, drills, bow loops, ponytail & ahoge
+          const hairLag = Math.sin(bouncePhase - 0.55);
+          const swayLag = Math.sin(phase - 0.45);
+          let hairLRz = 0;
+          let hairRRz = 0;
+          let hairLRx = 0;
+          let hairRRx = 0;
+          let accentRz = 0;
+          let accentRx = 0;
+
+          if (cfg.charKey === 'rin') {
+            // Rin's oversized white ribbon bow loops perk up/down with her energetic bounce!
+            const perk = (hairLag * 0.5 + 0.5) * prof.hairAmp + hopAirborne * 0.14;
+            hairLRz = -perk;
+            hairRRz = perk;
+            hairLRx = -swayLag * 0.05;
+            hairRRx = swayLag * 0.05;
+          } else if (cfg.charKey === 'luka') {
+            // Luka's flowing sakura hair sways softly & gracefully
+            const billow = hairLag * prof.hairAmp;
+            hairLRz = -Math.max(-0.02, billow) - swayLag * 0.028;
+            hairRRz = Math.max(-0.02, billow) - swayLag * 0.028;
+            hairLRx = Math.sin(phase - 0.6) * 0.022;
+            hairRRx = Math.sin(phase - 0.6) * 0.022;
+          } else if (cfg.charKey === 'len') {
+            // Len's spiky back ponytail wags playfully & crown spikes bounce
+            hairRRz = hairLag * prof.hairAmp + hopAirborne * 0.14;
+            hairRRx = swayLag * 0.10;
+            const topScale = cfg.isTop ? 1.0 : 0.45;
+            accentRz = swayLag * prof.accentAmp * topScale;
+            accentRx = -hairLag * (prof.accentAmp * 0.7) * topScale;
+          } else {
+            // Miku twintails, Teto twin drills, Neru side ponytail (hairR)
+            const flare = hairLag * prof.hairAmp + hopAirborne * 0.18;
+            hairLRz = -flare - swayLag * 0.055;
+            hairRRz = flare - swayLag * 0.055;
+            hairLRx = Math.cos(phase - 0.5) * 0.06;
+            hairRRx = -Math.cos(phase - 0.5) * 0.06;
+
+            if (prof.accentAmp > 0) {
+              // Teto's bouncy signature ahoge!
+              const topScale = cfg.isTop ? 1.0 : 0.42;
+              accentRz = (Math.sin(2 * omega - cfg.phaseOffset - 0.4) * prof.accentAmp + hopAirborne * 0.16) * topScale;
+              accentRx = Math.cos(2 * omega - cfg.phaseOffset - 0.4) * (prof.accentAmp * 0.55) * topScale;
+            }
+          }
+
           const sxz = 1 / Math.sqrt(sy);
-
-          const swayZ = -sway * (0.0045 + slot.slotIdx * 0.0007);
           const rotZ = slot.baseRotZ + swayZ;
-          const rotY = slot.baseRotY + Math.sin(slotPhase + 0.35) * 0.024;
-          const rotX = bounce * 0.006;
 
           const t = slot.transform;
-          t.position.set(curX, curY, 0.04);
+          t.position.set(curX, curY + hopY, 0.04);
           t.rotationX = rotX;
           t.rotationY = rotY;
           t.rotationZ = rotZ;
@@ -907,18 +1238,29 @@ function buildContributionGraphScene(weeks) {
           t.scaleY = sy;
           t.scaleZ = sxz;
 
+          const p = t.parts;
+          p.eyeL.sy = eyeScaleY;
+          p.eyeR.sy = eyeScaleY;
+          p.armL.rx = armLRx; p.armL.ry = 0; p.armL.rz = armLRz;
+          p.armR.rx = armRRx; p.armR.ry = 0; p.armR.rz = armRRz;
+          p.legL.rx = legLRx; p.legL.ry = 0; p.legL.rz = legLRz;
+          p.legR.rx = legRRx; p.legR.ry = 0; p.legR.rz = legRRz;
+          p.hairL.rx = hairLRx; p.hairL.ry = 0; p.hairL.rz = hairLRz;
+          p.hairR.rx = hairRRx; p.hairR.ry = 0; p.hairR.rz = hairRRz;
+          p.accentTop.rx = accentRx; p.accentTop.ry = 0; p.accentTop.rz = accentRz;
+
           if (slot.royalAnchor) {
-            slot.royalAnchor.position.set(curX, curY, 0.04);
+            slot.royalAnchor.position.set(curX, curY + hopY, 0.04);
             slot.royalAnchor.rotation.set(rotX, rotY, rotZ, 'ZYX');
             slot.royalAnchor.scale.set(sxz, sy, sxz);
 
-            const gleam = 0.5 + 0.5 * Math.sin(2 * slotPhase + 0.4);
+            const gleam = 0.5 + 0.5 * Math.sin(2 * phase + 0.4);
             for (const m of slot.royalMaterials) {
               m.material.emissiveIntensity = m.baseEmissive * (0.88 + 0.42 * gleam);
             }
             if (slot.royalCape) {
-              slot.royalCape.rotation.x = Math.sin(2 * slotPhase) * 0.014;
-              slot.royalCape.rotation.z = Math.cos(slotPhase) * 0.008;
+              slot.royalCape.rotation.x = Math.sin(2 * phase) * 0.018 + hopAirborne * 0.07;
+              slot.royalCape.rotation.z = Math.cos(phase) * 0.012;
             }
           }
 

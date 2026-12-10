@@ -15,6 +15,17 @@ const BODY_HALF_W = 0.386;
 const BODY_HALF_D = 0.336;
 const BODY_SQUIRCLE_E = 0.64;
 
+function tagAnimPart(obj, part, pivot = null) {
+  obj.traverse((child) => {
+    if (child.isMesh) {
+      child.userData.animPart = part;
+      if (pivot) {
+        child.userData.animPivot = pivot.clone();
+      }
+    }
+  });
+}
+
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -1454,6 +1465,11 @@ function addSleekTwintail(group, hairMat, side = 1) {
   outerMesh.castShadow = true;
   outerMesh.receiveShadow = true;
   group.add(outerMesh);
+
+  const hairPart = side < 0 ? 'hairL' : 'hairR';
+  const hairPivot = new THREE.Vector3(side * 0.348, 1.155, -0.055);
+  tagAnimPart(mainMesh, hairPart, hairPivot);
+  tagAnimPart(outerMesh, hairPart, hairPivot);
 }
 
 /**
@@ -1781,6 +1797,7 @@ function createFortniteSpriteBase({
     arm.rotation.y = side * -0.18;
     arm.castShadow = true;
     arm.receiveShadow = true;
+    tagAnimPart(arm, side < 0 ? 'armL' : 'armR', new THREE.Vector3(side * 0.36, 0.54, 0.055));
     group.add(arm);
   }
 
@@ -1792,6 +1809,7 @@ function createFortniteSpriteBase({
     leg.rotation.x = 0.08;
     leg.castShadow = true;
     leg.receiveShadow = true;
+    tagAnimPart(leg, side < 0 ? 'legL' : 'legR', new THREE.Vector3(side * 0.198, 0.20, 0.056));
     group.add(leg);
   }
 
@@ -1872,6 +1890,7 @@ function createFortniteSpriteBase({
     const eye = new THREE.Mesh(SHARED.eyeDome, eyeMat);
     eye.position.copy(eyePos);
     eye.lookAt(eyePos.clone().add(eyeNorm));
+    tagAnimPart(eye, side < 0 ? 'eyeL' : 'eyeR');
     group.add(eye);
   }
 
@@ -2095,14 +2114,19 @@ export function buildTeto() {
   });
 
   for (const side of [-1, 1]) {
+    const drillPart = side < 0 ? 'hairL' : 'hairR';
+    const drillPivot = new THREE.Vector3(side * 0.365, 1.138, -0.048);
+
     const drill = new THREE.Mesh(createTwinDrillGeometry(side), hairMat);
     drill.castShadow = true;
     drill.receiveShadow = true;
+    tagAnimPart(drill, drillPart, drillPivot);
     group.add(drill);
 
     const core = new THREE.Mesh(createTetoDrillCoreGeometry(side), hairMat);
     core.castShadow = true;
     core.receiveShadow = true;
+    tagAnimPart(core, drillPart, drillPivot);
     group.add(core);
 
     // Compact dark hair-tie ring + glowing crimson accent band cleanly anchoring the drill root
@@ -2149,6 +2173,7 @@ export function buildTeto() {
   );
   ahoge.castShadow = true;
   ahoge.receiveShadow = true;
+  tagAnimPart(ahoge, 'accentTop', new THREE.Vector3(-0.01, 1.292, 0.02));
   group.add(ahoge);
 
   return group;
@@ -2233,6 +2258,7 @@ export function buildNeru() {
   phoneScreen.position.z = 0.012;
   phoneGroup.add(phoneScreen);
 
+  tagAnimPart(phoneGroup, 'armL', new THREE.Vector3(-0.36, 0.54, 0.055));
   group.add(phoneGroup);
 
   return group;
@@ -2400,6 +2426,7 @@ export function buildRin() {
     loop.rotation.y = side * -0.18;
     loop.castShadow = true;
     loop.receiveShadow = true;
+    tagAnimPart(loop, side < 0 ? 'hairL' : 'hairR', new THREE.Vector3(side * 0.025, 1.306, 0.006));
     bowGroup.add(loop);
   }
 
@@ -2556,7 +2583,8 @@ export function buildLen() {
     }
   ];
 
-  for (const sp of spikeSpecs) {
+  for (let idx = 0; idx < spikeSpecs.length; idx++) {
+    const sp = spikeSpecs[idx];
     const geo = createSculptedHairRibbon(sp.pts, sp.w, sp.th, {
       tubularSegments: 16,
       radialSegments: 10,
@@ -2566,6 +2594,9 @@ export function buildLen() {
     const mesh = new THREE.Mesh(geo, hairMat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    if (idx < 3) {
+      tagAnimPart(mesh, 'accentTop', new THREE.Vector3(0.0, 1.272, 0.01));
+    }
     group.add(mesh);
   }
 
@@ -2612,6 +2643,7 @@ export function buildLen() {
     const tuftMesh = new THREE.Mesh(tuftGeo, hairMat);
     tuftMesh.castShadow = true;
     tuftMesh.receiveShadow = true;
+    tagAnimPart(tuftMesh, 'hairR', ponyBase);
     group.add(tuftMesh);
   }
 
@@ -2960,6 +2992,7 @@ export function buildLuka() {
     cuff.rotation.z = side * 1.04;
     cuff.rotation.y = side * -0.18;
     cuff.castShadow = true;
+    tagAnimPart(cuff, side < 0 ? 'armL' : 'armR', new THREE.Vector3(side * 0.36, 0.54, 0.055));
     group.add(cuff);
   }
 
@@ -3019,6 +3052,7 @@ export function buildLuka() {
   for (const side of [-1, 1]) {
     // A. Sleek upper-side to gently outward-flaring shoulder cascade (smooth temple -> graceful A-line flare)
     veilStrands.push({
+      animSide: side,
       pts: [
         new THREE.Vector3(side * 0.14, 1.268, -0.03),
         new THREE.Vector3(side * 0.325, 1.165, -0.095),
@@ -3035,6 +3069,7 @@ export function buildLuka() {
 
     // B. Softly layered outer-back flowing wing lock framing the lower skirt with silky outward curve
     veilStrands.push({
+      animSide: side,
       pts: [
         new THREE.Vector3(side * 0.15, 1.268, -0.06),
         new THREE.Vector3(side * 0.335, 1.160, -0.165),
@@ -3093,6 +3128,13 @@ export function buildLuka() {
     const mesh = new THREE.Mesh(geo, hairMat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    if (s.animSide) {
+      tagAnimPart(
+        mesh,
+        s.animSide < 0 ? 'hairL' : 'hairR',
+        new THREE.Vector3(s.animSide * 0.22, 1.22, -0.12)
+      );
+    }
     group.add(mesh);
   }
 
@@ -3170,33 +3212,99 @@ export function createInstancedCharacterBatch(templateGroup, transforms) {
 
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'ZYX';
+  const partDummy = new THREE.Object3D();
+  partDummy.rotation.order = 'ZYX';
+  const partMatrix = new THREE.Matrix4();
   const instanceMatrix = new THREE.Matrix4();
+  const charMatrices = Array.from({ length: transforms.length }, () => new THREE.Matrix4());
   const instancedMeshes = [];
 
   for (const child of childMeshes) {
     const inst = new THREE.InstancedMesh(child.geometry, child.material, transforms.length);
     inst.castShadow = child.castShadow;
     inst.receiveShadow = child.receiveShadow;
-    instancedMeshes.push({ inst, childMatrixWorld: child.matrixWorld.clone() });
+    const childMatrixWorld = child.matrixWorld.clone();
+    const animPart = child.userData.animPart || null;
+    const animPivot = child.userData.animPivot ? child.userData.animPivot.clone() : null;
+    const childFromPivot = animPivot
+      ? new THREE.Matrix4()
+          .makeTranslation(-animPivot.x, -animPivot.y, -animPivot.z)
+          .multiply(childMatrixWorld)
+      : null;
+    instancedMeshes.push({
+      inst,
+      childMatrixWorld,
+      animPart,
+      animPivot,
+      childFromPivot
+    });
     container.add(inst);
   }
 
   function applyTransforms(list) {
     const count = Math.min(list.length, transforms.length);
-    for (const { inst, childMatrixWorld } of instancedMeshes) {
-      for (let i = 0; i < count; i++) {
-        const t = list[i];
-        const baseScale = t.scale ?? 1;
-        dummy.position.set(t.position.x, t.position.y, t.position.z);
-        dummy.rotation.set(t.rotationX ?? 0, t.rotationY ?? 0, t.rotationZ ?? 0, 'ZYX');
-        dummy.scale.set(
-          t.scaleX ?? baseScale,
-          t.scaleY ?? baseScale,
-          t.scaleZ ?? baseScale
-        );
-        dummy.updateMatrix();
+    for (let i = 0; i < count; i++) {
+      const t = list[i];
+      const baseScale = t.scale ?? 1;
+      dummy.position.set(t.position.x, t.position.y, t.position.z);
+      dummy.rotation.set(t.rotationX ?? 0, t.rotationY ?? 0, t.rotationZ ?? 0, 'ZYX');
+      dummy.scale.set(
+        t.scaleX ?? baseScale,
+        t.scaleY ?? baseScale,
+        t.scaleZ ?? baseScale
+      );
+      dummy.updateMatrix();
+      charMatrices[i].copy(dummy.matrix);
+    }
 
-        instanceMatrix.multiplyMatrices(dummy.matrix, childMatrixWorld);
+    for (const entry of instancedMeshes) {
+      const { inst, childMatrixWorld, animPart, animPivot, childFromPivot } = entry;
+      for (let i = 0; i < count; i++) {
+        const partOffset = animPart ? list[i].parts?.[animPart] : null;
+        if (partOffset) {
+          if (animPivot) {
+            partDummy.position.set(
+              animPivot.x + (partOffset.tx ?? 0),
+              animPivot.y + (partOffset.ty ?? 0),
+              animPivot.z + (partOffset.tz ?? 0)
+            );
+            partDummy.rotation.set(
+              partOffset.rx ?? 0,
+              partOffset.ry ?? 0,
+              partOffset.rz ?? 0,
+              'ZYX'
+            );
+            partDummy.scale.set(
+              partOffset.sx ?? 1,
+              partOffset.sy ?? 1,
+              partOffset.sz ?? 1
+            );
+            partDummy.updateMatrix();
+            partMatrix.multiplyMatrices(partDummy.matrix, childFromPivot);
+          } else {
+            partDummy.position.set(
+              partOffset.tx ?? 0,
+              partOffset.ty ?? 0,
+              partOffset.tz ?? 0
+            );
+            partDummy.rotation.set(
+              partOffset.rx ?? 0,
+              partOffset.ry ?? 0,
+              partOffset.rz ?? 0,
+              'ZYX'
+            );
+            partDummy.scale.set(
+              partOffset.sx ?? 1,
+              partOffset.sy ?? 1,
+              partOffset.sz ?? 1
+            );
+            partDummy.updateMatrix();
+            partMatrix.multiplyMatrices(childMatrixWorld, partDummy.matrix);
+          }
+          instanceMatrix.multiplyMatrices(charMatrices[i], partMatrix);
+        } else {
+          instanceMatrix.multiplyMatrices(charMatrices[i], childMatrixWorld);
+        }
         inst.setMatrixAt(i, instanceMatrix);
       }
       inst.instanceMatrix.needsUpdate = true;

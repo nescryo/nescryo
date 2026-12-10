@@ -231,13 +231,13 @@ async function main() {
     if (!staticOnly) {
       await renderAnimatedWebP(browser, baseUrl, {
         query: 'mode=graph&pattern=layered&days=14&capture=1&dpr=1.5',
-        width: 1200,
-        height: 570,
+        width: 960,
+        height: 456,
         outFile: path.join(outputDir, 'profile-chibi-3d.webp'),
         omitBackground: true,
-        fps: 12,
-        frames: 42,
-        quality: 82
+        fps: 10,
+        frames: 35,
+        quality: 74
       });
     }
 

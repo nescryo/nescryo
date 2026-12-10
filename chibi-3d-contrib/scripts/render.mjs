@@ -89,11 +89,12 @@ async function renderAnimatedWebP(
     height,
     outFile,
     omitBackground,
-    fps = 15,
-    frames = 36,
-    quality = 58,
-    alphaQuality = 35,
-    method = 6
+    fps = 12.5,
+    frames = 30,
+    quality = 80,
+    firstFrameQuality = 92,
+    alphaQuality = 100,
+    method = 5
   }
 ) {
   const page = await browser.newPage({
@@ -132,26 +133,26 @@ async function renderAnimatedWebP(
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     const frameDurationMs = Math.round(1000 / fps);
     const encoderScript = path.join(__dirname, 'encode-webp.py');
+    const encoderArgs = [
+      encoderScript,
+      '--input-dir',
+      framesDir,
+      '--output',
+      outFile,
+      '--duration',
+      String(frameDurationMs),
+      '--quality',
+      String(quality),
+      '--alpha-quality',
+      String(alphaQuality),
+      '--method',
+      String(method)
+    ];
+    if (firstFrameQuality !== null && firstFrameQuality !== undefined) {
+      encoderArgs.push('--first-frame-quality', String(firstFrameQuality));
+    }
     try {
-      execFileSync(
-        'python3',
-        [
-          encoderScript,
-          '--input-dir',
-          framesDir,
-          '--output',
-          outFile,
-          '--duration',
-          String(frameDurationMs),
-          '--quality',
-          String(quality),
-          '--alpha-quality',
-          String(alphaQuality),
-          '--method',
-          String(method)
-        ],
-        { stdio: ['ignore', 'pipe', 'pipe'] }
-      );
+      execFileSync('python3', encoderArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
       const stderr = err?.stderr ? String(err.stderr).trim() : '';
       throw new Error(
@@ -237,16 +238,17 @@ async function main() {
 
     if (!staticOnly) {
       await renderAnimatedWebP(browser, baseUrl, {
-        query: 'mode=graph&pattern=layered&days=14&capture=1&dpr=1.5',
-        width: 720,
-        height: 342,
+        query: 'mode=graph&pattern=layered&days=14&capture=1&dpr=2',
+        width: 1200,
+        height: 570,
         outFile: path.join(outputDir, 'profile-chibi-3d.webp'),
         omitBackground: true,
-        fps: 15,
-        frames: 36,
-        quality: 58,
-        alphaQuality: 35,
-        method: 6
+        fps: 12.5,
+        frames: 30,
+        quality: 80,
+        firstFrameQuality: 92,
+        alphaQuality: 100,
+        method: 5
       });
     }
 

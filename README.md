@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Whether a fish lives in a clear stream or a water ditch, so long as it continues swimming forward, it will grow up beautifully."* — **Koro-sensei (Assassination Classroom)**
+>  *"Premature optimization is the root of all evil."* — **Donald Knuth**
 
 </div>
 <!-- quote-end -->

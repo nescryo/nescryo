@@ -8,7 +8,8 @@
     "build": "vite build",
     "fetch": "node scripts/fetch-github.mjs",
     "render": "node scripts/render.mjs",
-    "render:profile": "node scripts/render.mjs --profile-only"
+    "render:profile": "node scripts/render.mjs --profile-only",
+    "render:anim": "node scripts/render.mjs --anim-only"
   },
   "dependencies": {
     "three": "^0.174.0"

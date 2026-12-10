@@ -39,6 +39,12 @@ jobs:
         working-directory: chibi-3d-contrib
         run: npx playwright-core install chromium --with-deps
 
+      - name: Ensure FFmpeg is available
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+
       - name: Fetch GitHub contributions
         working-directory: chibi-3d-contrib
         env:
@@ -54,7 +60,7 @@ jobs:
         run: |
           git config user.name "nescryo"
           git config user.email "muhammadryo15@gmail.com"
-          git add chibi-3d-contrib/public/contrib-data.json chibi-3d-contrib/output/profile-chibi-3d.png
+          git add chibi-3d-contrib/public/contrib-data.json chibi-3d-contrib/output/profile-chibi-3d.png chibi-3d-contrib/output/profile-chibi-3d.webp
           if git diff --cached --quiet; then
             echo "No changes to commit."
             exit 0

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,6 +80,93 @@ async function renderScene(browser, baseUrl, { query, width, height, outFile, om
   console.log(`Rendered -> ${outFile}`);
 }
 
+async function renderAnimatedWebP(
+  browser,
+  baseUrl,
+  { query, width, height, outFile, omitBackground, fps = 12, frames = 42, quality = 82 }
+) {
+  const page = await browser.newPage({
+    viewport: { width, height },
+    deviceScaleFactor: 1
+  });
+
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+
+  const framesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chibi-3d-frames-'));
+
+  try {
+    await page.goto(`${baseUrl}/?${query}`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__RENDER_READY__ === true, { timeout: 30000 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    const startedAt = Date.now();
+    for (let f = 0; f < frames; f++) {
+      const progress = f / frames;
+      await page.evaluate(
+        (p) =>
+          new Promise((resolve) => {
+            window.__SET_ANIM_PROGRESS__(p);
+            requestAnimationFrame(() => resolve());
+          }),
+        progress
+      );
+      const framePath = path.join(framesDir, `frame-${String(f).padStart(3, '0')}.png`);
+      await page.screenshot({ path: framePath, omitBackground });
+    }
+
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    try {
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-framerate',
+          String(fps),
+          '-i',
+          path.join(framesDir, 'frame-%03d.png'),
+          '-c:v',
+          'libwebp_anim',
+          '-loop',
+          '0',
+          '-lossless',
+          '0',
+          '-quality',
+          String(quality),
+          '-compression_level',
+          '4',
+          '-pix_fmt',
+          'yuva420p',
+          '-an',
+          outFile
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+    } catch (err) {
+      const stderr = err?.stderr ? String(err.stderr).trim() : '';
+      throw new Error(
+        `Failed to encode animated WebP with ffmpeg (${err.message})${stderr ? `\n${stderr}` : ''}`
+      );
+    }
+
+    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+    const sizeKB = (fs.statSync(outFile).size / 1024).toFixed(1);
+    console.log(
+      `Rendered animation (${frames} frames @ ${fps}fps, ${sizeKB} KB in ${elapsedSec}s) -> ${outFile}`
+    );
+  } finally {
+    await page.close();
+    fs.rmSync(framesDir, { recursive: true, force: true });
+  }
+
+  if (errors.length > 0) {
+    console.warn(`Console/page errors while rendering ${path.basename(outFile)}:`, errors);
+  }
+}
+
 async function main() {
   const server = await createServer({
     root: projectRoot,
@@ -116,9 +204,11 @@ async function main() {
   });
 
   const profileOnly = process.argv.includes('--profile-only');
+  const animOnly = process.argv.includes('--anim-only');
+  const staticOnly = process.argv.includes('--static-only');
 
   try {
-    if (!profileOnly) {
+    if (!profileOnly && !animOnly) {
       await renderScene(browser, baseUrl, {
         query: 'mode=trio&capture=1&bg=dark',
         width: 1400,
@@ -128,15 +218,30 @@ async function main() {
       });
     }
 
-    await renderScene(browser, baseUrl, {
-      query: 'mode=graph&pattern=layered&days=14&capture=1',
-      width: 1600,
-      height: 760,
-      outFile: path.join(outputDir, 'profile-chibi-3d.png'),
-      omitBackground: true
-    });
+    if (!animOnly) {
+      await renderScene(browser, baseUrl, {
+        query: 'mode=graph&pattern=layered&days=14&capture=1',
+        width: 1600,
+        height: 760,
+        outFile: path.join(outputDir, 'profile-chibi-3d.png'),
+        omitBackground: true
+      });
+    }
 
-    if (!profileOnly) {
+    if (!staticOnly) {
+      await renderAnimatedWebP(browser, baseUrl, {
+        query: 'mode=graph&pattern=layered&days=14&capture=1&dpr=1.5',
+        width: 1200,
+        height: 570,
+        outFile: path.join(outputDir, 'profile-chibi-3d.webp'),
+        omitBackground: true,
+        fps: 12,
+        frames: 42,
+        quality: 82
+      });
+    }
+
+    if (!profileOnly && !animOnly) {
       await renderScene(browser, baseUrl, {
         query: 'mode=graph&pattern=layered&days=14&demoRoyal=1&bg=dark&capture=1',
         width: 1600,

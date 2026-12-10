@@ -34,6 +34,9 @@ const recentDaysCount = Math.max(7, Math.min(28, parseInt(params.get('days') || 
 const demoRoyal = params.get('demoRoyal') === '1';
 const isCapture = params.get('capture') === '1';
 const wantsOpaqueBg = params.get('bg') === 'dark';
+const dprParam = parseFloat(params.get('dpr') || '');
+const capturePixelRatio = Number.isFinite(dprParam) && dprParam > 0 ? Math.min(dprParam, 3) : 2;
+const LOOP_DURATION_SEC = 3.5;
 
 if (!isCapture || wantsOpaqueBg) {
   document.body.classList.add('preview-bg');
@@ -50,7 +53,7 @@ const renderer = new THREE.WebGLRenderer({
   alpha: true,
   preserveDrawingBuffer: true
 });
-renderer.setPixelRatio(isCapture ? 2 : Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(isCapture ? capturePixelRatio : Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -154,6 +157,8 @@ controls.dampingFactor = 0.08;
 let graphFrameState = null;
 
 let keyLight;
+let rimRightLight;
+let rimLeftLight;
 
 // Soft Unreal/Fortnite-style studio lighting: clear upper-left key, cool shadowed side, crisp rims
 function setupLighting() {
@@ -177,13 +182,13 @@ function setupLighting() {
   scene.add(fillLight);
 
   // Luminous Fortnite-style Fresnel rim lights carving out twintails, drills, and plush silhouette
-  const rimRight = new THREE.DirectionalLight('#ccf0ff', 1.25);
-  rimRight.position.set(16, 18, -22);
-  scene.add(rimRight);
+  rimRightLight = new THREE.DirectionalLight('#ccf0ff', 1.25);
+  rimRightLight.position.set(16, 18, -22);
+  scene.add(rimRightLight);
 
-  const rimLeft = new THREE.DirectionalLight('#e2dcff', 0.72);
-  rimLeft.position.set(-18, 16, -20);
-  scene.add(rimLeft);
+  rimLeftLight = new THREE.DirectionalLight('#e2dcff', 0.72);
+  rimLeftLight.position.set(-18, 16, -20);
+  scene.add(rimLeftLight);
 }
 
 function configureShadowsForMode(mode) {
@@ -296,9 +301,17 @@ const royalCrownTemplate = buildRoyalCrown();
 const royalCapeTemplate = buildRoyalCape();
 
 let activeContent = null;
+let activeAnimator = null;
 let cachedWeeks = null;
 
+function resetRimLights() {
+  if (rimRightLight) rimRightLight.intensity = 1.25;
+  if (rimLeftLight) rimLeftLight.intensity = 0.72;
+}
+
 function clearActiveContent() {
+  activeAnimator = null;
+  resetRimLights();
   if (!activeContent) return;
   scene.remove(activeContent);
   activeContent = null;
@@ -342,19 +355,23 @@ function buildTrioShowcaseScene() {
     { x: 3.25, color: '#25d4cc' },  // Miku
     { x: 4.88, color: '#818cf8' }   // Stack
   ];
-  for (const s of socketColors) {
+  const animatedDiscs = [];
+  for (let idx = 0; idx < socketColors.length; idx++) {
+    const s = socketColors[idx];
+    const discMat = new THREE.MeshStandardMaterial({
+      color: '#1f2840',
+      emissive: s.color,
+      emissiveIntensity: 0.35,
+      roughness: 0.4
+    });
     const disc = new THREE.Mesh(
       new THREE.CylinderGeometry(0.56, 0.60, 0.04, 32),
-      new THREE.MeshStandardMaterial({
-        color: '#1f2840',
-        emissive: s.color,
-        emissiveIntensity: 0.35,
-        roughness: 0.4
-      })
+      discMat
     );
     disc.position.set(s.x, 0.01, 0);
     disc.receiveShadow = true;
     root.add(disc);
+    animatedDiscs.push({ material: discMat, baseEmissive: 0.35, colIdx: idx });
   }
 
   // Individual hero characters front & center
@@ -366,22 +383,97 @@ function buildTrioShowcaseScene() {
     { key: 'luka', x: 1.75, rotY: -0.10 },
     { key: 'miku', x: 3.25, rotY: -0.20 }
   ];
-  for (const h of heroLineup) {
+  const heroEntries = [];
+  heroLineup.forEach((h, idx) => {
     const ch = templates[h.key].clone();
+    ch.rotation.order = 'ZYX';
     ch.position.set(h.x, 0.03, 0.15);
-    ch.rotation.y = h.rotY;
+    ch.rotation.set(0, h.rotY, 0, 'ZYX');
     root.add(ch);
-  }
+    heroEntries.push({ mesh: ch, baseX: h.x, baseRotY: h.rotY, colIdx: idx });
+  });
 
   // Mini 4-high stacked tower on the right showcasing Rin, Len, Luka, and Miku stacked together
   const stackStep = 1.22;
   const stackOrder = ['rin', 'len', 'luka', 'miku'];
+  const stackEntries = [];
   stackOrder.forEach((key, idx) => {
     const ch = templates[key].clone();
+    ch.rotation.order = 'ZYX';
+    const baseRotY = -0.24 + (idx - 1.5) * 0.10;
     ch.position.set(4.88, 0.03 + idx * stackStep, -0.1);
-    ch.rotation.y = -0.24 + (idx - 1.5) * 0.10;
+    ch.rotation.set(0, baseRotY, 0, 'ZYX');
     root.add(ch);
+    stackEntries.push({ mesh: ch, slotIdx: idx, baseRotY });
   });
+
+  const animator = {
+    reset() {
+      resetRimLights();
+      for (const d of animatedDiscs) {
+        d.material.emissiveIntensity = d.baseEmissive;
+      }
+      for (const h of heroEntries) {
+        h.mesh.position.set(h.baseX, 0.03, 0.15);
+        h.mesh.rotation.set(0, h.baseRotY, 0, 'ZYX');
+        h.mesh.scale.set(1, 1, 1);
+      }
+      for (const s of stackEntries) {
+        s.mesh.position.set(4.88, 0.03 + s.slotIdx * stackStep, -0.1);
+        s.mesh.rotation.set(0, s.baseRotY, 0, 'ZYX');
+        s.mesh.scale.set(1, 1, 1);
+      }
+    },
+    update(progress) {
+      const omega = progress * Math.PI * 2;
+      if (rimRightLight) rimRightLight.intensity = 1.25 * (1 + 0.07 * Math.sin(omega));
+      if (rimLeftLight) rimLeftLight.intensity = 0.72 * (1 - 0.07 * Math.sin(omega));
+
+      for (const d of animatedDiscs) {
+        const wave = 0.5 + 0.5 * Math.sin(2 * omega - d.colIdx * 0.55);
+        d.material.emissiveIntensity = d.baseEmissive * (0.82 + 0.34 * wave);
+      }
+
+      for (const h of heroEntries) {
+        const phase = omega - h.colIdx * 0.55;
+        const bounce = Math.cos(2 * phase);
+        const sway = Math.sin(phase);
+        const sy = 1 + bounce * 0.009;
+        const sxz = 1 / Math.sqrt(sy);
+        h.mesh.position.set(h.baseX, 0.03, 0.15);
+        h.mesh.rotation.set(
+          bounce * 0.006,
+          h.baseRotY + Math.sin(phase + 0.35) * 0.024,
+          -sway * 0.006,
+          'ZYX'
+        );
+        h.mesh.scale.set(sxz, sy, sxz);
+      }
+
+      let curX = 4.88;
+      let curY = 0.03;
+      const colPhase = heroEntries.length * 0.55;
+      for (const s of stackEntries) {
+        const phase = omega - colPhase - s.slotIdx * 0.22;
+        const bounce = Math.cos(2 * phase);
+        const sway = Math.sin(phase);
+        const sy = 1 + bounce * 0.009;
+        const sxz = 1 / Math.sqrt(sy);
+        const swayZ = -sway * (0.0045 + s.slotIdx * 0.0007);
+        s.mesh.position.set(curX, curY, -0.1);
+        s.mesh.rotation.set(
+          bounce * 0.006,
+          s.baseRotY + Math.sin(phase + 0.35) * 0.024,
+          swayZ,
+          'ZYX'
+        );
+        s.mesh.scale.set(sxz, sy, sxz);
+        const stepH = stackStep * sy;
+        curX += -Math.sin(swayZ) * stepH;
+        curY += Math.cos(swayZ) * stepH;
+      }
+    }
+  };
 
   // Frame camera cleanly across all 6 heroes + 4-high stack
   graphFrameState = null;
@@ -394,7 +486,7 @@ function buildTrioShowcaseScene() {
   controls.target.set(0.42, 2.02, 0);
   controls.update();
 
-  return root;
+  return { root, animator };
 }
 
 /**
@@ -601,6 +693,8 @@ function buildContributionGraphScene(weeks) {
   for (const key of Object.keys(templates)) {
     batches[key] = [];
   }
+  const animatedColumns = [];
+  const animatedDiscs = [];
 
   for (let i = 0; i < numCols; i++) {
     const dayEntry = recentDays[i];
@@ -620,18 +714,25 @@ function buildContributionGraphScene(weeks) {
       emissiveIntensity = 0.58;
     }
 
-    const disc = new THREE.Mesh(
-      discGeo,
-      new THREE.MeshStandardMaterial({
-        color: stackH > 0 ? '#1f2840' : '#161d2f',
-        emissive: accentColor,
-        emissiveIntensity,
-        roughness: 0.42
-      })
-    );
+    const discMat = new THREE.MeshStandardMaterial({
+      color: stackH > 0 ? '#1f2840' : '#161d2f',
+      emissive: accentColor,
+      emissiveIntensity,
+      roughness: 0.42
+    });
+    const disc = new THREE.Mesh(discGeo, discMat);
     disc.position.set(x, 0.01, 0);
     disc.receiveShadow = true;
     root.add(disc);
+    animatedDiscs.push({
+      material: discMat,
+      baseEmissive: emissiveIntensity,
+      colIdx: i,
+      active: stackH > 0,
+      royalTier
+    });
+
+    const columnSlots = [];
 
     for (let s = 0; s < stackH; s++) {
       const charKey = pickCharacterForSlot(s, stackH, currentPattern, dayRoster);
@@ -640,42 +741,198 @@ function buildContributionGraphScene(weeks) {
       const rotY = jitter * 0.11;
       const rotZ = jitter * 0.008;
 
+      const transform = {
+        position: new THREE.Vector3(x, posY, 0.04),
+        // Gentle natural head turn toward viewer while keeping towers strictly vertical & grounded
+        rotationX: 0,
+        rotationY: rotY,
+        rotationZ: rotZ,
+        scaleX: 1.0,
+        scaleY: 1.0,
+        scaleZ: 1.0,
+        scale: 1.0
+      };
+
       if (batches[charKey]) {
-        batches[charKey].push({
-          position: new THREE.Vector3(x, posY, 0.04),
-          // Gentle natural head turn toward viewer while keeping towers strictly vertical & grounded
-          rotationY: rotY,
-          rotationZ: rotZ,
-          scale: 1.0
-        });
+        batches[charKey].push(transform);
       }
+
+      let royalAnchor = null;
+      let royalCape = null;
+      const royalMaterials = [];
 
       // Attach Royal Crown (50+) and King's Cape (100+) onto the top chibi of milestone days
       if (s === stackH - 1 && royalTier !== 'none') {
-        const royalAnchor = new THREE.Group();
+        royalAnchor = new THREE.Group();
+        royalAnchor.rotation.order = 'ZYX';
         royalAnchor.position.set(x, posY, 0.04);
-        royalAnchor.rotation.set(0, rotY, rotZ);
+        royalAnchor.rotation.set(0, rotY, rotZ, 'ZYX');
 
         const crown = royalCrownTemplate.clone();
+        // Clone emissive materials per crown instance so each milestone gleams at its own wave phase
+        const clonedMatMap = new Map();
+        crown.traverse((obj) => {
+          if (obj.isMesh && obj.material && obj.material.emissiveIntensity > 0) {
+            let cloned = clonedMatMap.get(obj.material);
+            if (!cloned) {
+              cloned = obj.material.clone();
+              clonedMatMap.set(obj.material, cloned);
+              royalMaterials.push({
+                material: cloned,
+                baseEmissive: cloned.emissiveIntensity
+              });
+            }
+            obj.material = cloned;
+          }
+        });
         const crownOff = getCrownOffsetForCharacter(charKey);
         crown.position.set(0, crownOff.y, crownOff.z);
         crown.rotation.x = crownOff.rotX;
         royalAnchor.add(crown);
 
         if (royalTier === 'king') {
-          const cape = royalCapeTemplate.clone();
-          royalAnchor.add(cape);
+          royalCape = royalCapeTemplate.clone();
+          royalAnchor.add(royalCape);
         }
 
         root.add(royalAnchor);
       }
+
+      columnSlots.push({
+        slotIdx: s,
+        basePosY: posY,
+        baseRotY: rotY,
+        baseRotZ: rotZ,
+        transform,
+        royalAnchor,
+        royalCape,
+        royalMaterials
+      });
+    }
+
+    if (columnSlots.length > 0) {
+      animatedColumns.push({
+        colIdx: i,
+        baseX: x,
+        slots: columnSlots
+      });
     }
   }
 
-  // Add instanced character batches
+  // Add instanced character batches and retain handles for per-frame matrix updates
+  const batchGroups = {};
   for (const key of Object.keys(batches)) {
-    root.add(createInstancedCharacterBatch(templates[key], batches[key]));
+    const group = createInstancedCharacterBatch(templates[key], batches[key]);
+    batchGroups[key] = group;
+    root.add(group);
   }
+
+  const animator = {
+    reset() {
+      resetRimLights();
+      for (const d of animatedDiscs) {
+        d.material.emissiveIntensity = d.baseEmissive;
+      }
+      for (const col of animatedColumns) {
+        for (const slot of col.slots) {
+          const t = slot.transform;
+          t.position.set(col.baseX, slot.basePosY, 0.04);
+          t.rotationX = 0;
+          t.rotationY = slot.baseRotY;
+          t.rotationZ = slot.baseRotZ;
+          t.scaleX = 1;
+          t.scaleY = 1;
+          t.scaleZ = 1;
+          if (slot.royalAnchor) {
+            slot.royalAnchor.position.set(col.baseX, slot.basePosY, 0.04);
+            slot.royalAnchor.rotation.set(0, slot.baseRotY, slot.baseRotZ, 'ZYX');
+            slot.royalAnchor.scale.set(1, 1, 1);
+            for (const m of slot.royalMaterials) {
+              m.material.emissiveIntensity = m.baseEmissive;
+            }
+            if (slot.royalCape) {
+              slot.royalCape.rotation.set(0, 0, 0);
+            }
+          }
+        }
+      }
+      for (const key of Object.keys(batchGroups)) {
+        batchGroups[key].userData.updateTransforms?.(batches[key]);
+      }
+    },
+    update(progress) {
+      const omega = progress * Math.PI * 2;
+
+      // Subtle opposing studio rim sheen across hair & headphones
+      if (rimRightLight) rimRightLight.intensity = 1.25 * (1 + 0.07 * Math.sin(omega));
+      if (rimLeftLight) rimLeftLight.intensity = 0.72 * (1 - 0.07 * Math.sin(omega));
+
+      // Traveling LED socket pulse along the pedestal
+      for (const d of animatedDiscs) {
+        const colPhase = d.colIdx * 0.42;
+        const wave = 0.5 + 0.5 * Math.sin(2 * omega - colPhase);
+        if (d.active) {
+          const boost = d.royalTier !== 'none' ? 0.40 : 0.34;
+          d.material.emissiveIntensity = d.baseEmissive * (0.82 + boost * wave);
+        } else {
+          d.material.emissiveIntensity = d.baseEmissive * (0.88 + 0.24 * wave);
+        }
+      }
+
+      // Gentle seamless stacked bounce, squash-stretch, sway, head-turn, and royal accessory sync
+      for (const col of animatedColumns) {
+        const colPhase = col.colIdx * 0.42;
+        let curX = col.baseX;
+        let curY = 0.03;
+
+        for (const slot of col.slots) {
+          const slotPhase = omega - colPhase - slot.slotIdx * 0.22;
+          const bounce = Math.cos(2 * slotPhase);
+          const sway = Math.sin(slotPhase);
+
+          const sy = 1 + bounce * 0.009;
+          const sxz = 1 / Math.sqrt(sy);
+
+          const swayZ = -sway * (0.0045 + slot.slotIdx * 0.0007);
+          const rotZ = slot.baseRotZ + swayZ;
+          const rotY = slot.baseRotY + Math.sin(slotPhase + 0.35) * 0.024;
+          const rotX = bounce * 0.006;
+
+          const t = slot.transform;
+          t.position.set(curX, curY, 0.04);
+          t.rotationX = rotX;
+          t.rotationY = rotY;
+          t.rotationZ = rotZ;
+          t.scaleX = sxz;
+          t.scaleY = sy;
+          t.scaleZ = sxz;
+
+          if (slot.royalAnchor) {
+            slot.royalAnchor.position.set(curX, curY, 0.04);
+            slot.royalAnchor.rotation.set(rotX, rotY, rotZ, 'ZYX');
+            slot.royalAnchor.scale.set(sxz, sy, sxz);
+
+            const gleam = 0.5 + 0.5 * Math.sin(2 * slotPhase + 0.4);
+            for (const m of slot.royalMaterials) {
+              m.material.emissiveIntensity = m.baseEmissive * (0.88 + 0.42 * gleam);
+            }
+            if (slot.royalCape) {
+              slot.royalCape.rotation.x = Math.sin(2 * slotPhase) * 0.014;
+              slot.royalCape.rotation.z = Math.cos(slotPhase) * 0.008;
+            }
+          }
+
+          const stepH = stackStepY * sy;
+          curX += -Math.sin(swayZ) * stepH;
+          curY += Math.cos(swayZ) * stepH;
+        }
+      }
+
+      for (const key of Object.keys(batchGroups)) {
+        batchGroups[key].userData.updateTransforms?.(batches[key]);
+      }
+    }
+  };
 
   const frontDir = new THREE.Vector3(0, 0.132, 1.0).normalize();
 
@@ -692,11 +949,11 @@ function buildContributionGraphScene(weeks) {
   labelPlate.position.set(0, labelPlateY, labelPlateZ);
   root.add(labelPlate);
 
-  // Fixed reference 3D bounds for numCols x maxStack (including headroom for Royal Crown & bottom nameplate)
+  // Fixed reference 3D bounds for numCols x maxStack (including headroom for animated bounce, Royal Crown & bottom nameplate)
   const halfW = pedestalWidth / 2 + 0.35;
   const halfD = pedestalDepth / 2 + 0.20;
   const minBotY = labelPlateY - plateHeight * 0.5 - 0.08;
-  const maxTopY = 0.03 + maxStack * stackStepY + 0.68;
+  const maxTopY = 0.03 + maxStack * stackStepY + 0.82;
   const corners = [
     new THREE.Vector3(-halfW, minBotY, -halfD),
     new THREE.Vector3(halfW, minBotY, -halfD),
@@ -771,20 +1028,23 @@ function buildContributionGraphScene(weeks) {
   controls.target.copy(centeredTarget);
   controls.update();
 
-  return root;
+  return { root, animator };
 }
 
 async function rebuildScene() {
   clearActiveContent();
   configureShadowsForMode(currentMode);
+  let built;
   if (currentMode === 'trio') {
-    activeContent = buildTrioShowcaseScene();
+    built = buildTrioShowcaseScene();
   } else {
     if (!cachedWeeks) {
       cachedWeeks = await loadContributionWeeks();
     }
-    activeContent = buildContributionGraphScene(cachedWeeks);
+    built = buildContributionGraphScene(cachedWeeks);
   }
+  activeContent = built.root;
+  activeAnimator = built.animator;
   scene.add(activeContent);
   updateHudButtons();
 
@@ -792,6 +1052,20 @@ async function rebuildScene() {
   renderer.render(scene, activeCamera);
   window.__RENDER_READY__ = true;
 }
+
+/**
+ * Deterministic animation hook used by headless frame capture (progress in [0, 1), or null to reset).
+ */
+window.__SET_ANIM_PROGRESS__ = (progress) => {
+  if (!activeAnimator) return;
+  if (progress === null || progress === undefined) {
+    activeAnimator.reset();
+  } else {
+    const wrapped = ((progress % 1) + 1) % 1;
+    activeAnimator.update(wrapped);
+  }
+  renderer.render(scene, activeCamera);
+};
 
 function updateHudButtons() {
   const btnGraph = document.getElementById('btn-graph');
@@ -832,8 +1106,14 @@ window.addEventListener('resize', () => {
   renderer.render(scene, activeCamera);
 });
 
+const clock = new THREE.Clock();
+
 function animate() {
   requestAnimationFrame(animate);
+  if (activeAnimator) {
+    const progress = (clock.getElapsedTime() % LOOP_DURATION_SEC) / LOOP_DURATION_SEC;
+    activeAnimator.update(progress);
+  }
   controls.update();
   renderer.render(scene, activeCamera);
 }

@@ -3154,6 +3154,7 @@ export function buildLuka() {
 /**
  * Converts a character THREE.Group template and an array of transforms into a small set
  * of InstancedMeshes (one per child mesh) so hundreds of chibis render in milliseconds.
+ * Exposes `container.userData.updateTransforms(nextTransforms)` for zero-allocation animation updates.
  */
 export function createInstancedCharacterBatch(templateGroup, transforms) {
   const container = new THREE.Group();
@@ -3168,27 +3169,42 @@ export function createInstancedCharacterBatch(templateGroup, transforms) {
   });
 
   const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'ZYX';
   const instanceMatrix = new THREE.Matrix4();
+  const instancedMeshes = [];
 
   for (const child of childMeshes) {
     const inst = new THREE.InstancedMesh(child.geometry, child.material, transforms.length);
     inst.castShadow = child.castShadow;
     inst.receiveShadow = child.receiveShadow;
-
-    for (let i = 0; i < transforms.length; i++) {
-      const { position, rotationY = 0, rotationZ = 0, scale = 1 } = transforms[i];
-      dummy.position.set(position.x, position.y, position.z);
-      dummy.rotation.set(0, rotationY, rotationZ);
-      dummy.scale.setScalar(scale);
-      dummy.updateMatrix();
-
-      instanceMatrix.multiplyMatrices(dummy.matrix, child.matrixWorld);
-      inst.setMatrixAt(i, instanceMatrix);
-    }
-
-    inst.instanceMatrix.needsUpdate = true;
+    instancedMeshes.push({ inst, childMatrixWorld: child.matrixWorld.clone() });
     container.add(inst);
   }
+
+  function applyTransforms(list) {
+    const count = Math.min(list.length, transforms.length);
+    for (const { inst, childMatrixWorld } of instancedMeshes) {
+      for (let i = 0; i < count; i++) {
+        const t = list[i];
+        const baseScale = t.scale ?? 1;
+        dummy.position.set(t.position.x, t.position.y, t.position.z);
+        dummy.rotation.set(t.rotationX ?? 0, t.rotationY ?? 0, t.rotationZ ?? 0, 'ZYX');
+        dummy.scale.set(
+          t.scaleX ?? baseScale,
+          t.scaleY ?? baseScale,
+          t.scaleZ ?? baseScale
+        );
+        dummy.updateMatrix();
+
+        instanceMatrix.multiplyMatrices(dummy.matrix, childMatrixWorld);
+        inst.setMatrixAt(i, instanceMatrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  applyTransforms(transforms);
+  container.userData.updateTransforms = applyTransforms;
 
   return container;
 }

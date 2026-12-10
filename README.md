@@ -57,7 +57,7 @@
     
 <br/>
 
-<img src="profile-3d-contrib/profile-night-view.svg" alt="3D Contribution Graph" />
+<img src="chibi-3d-contrib/output/profile-chibi-3d.png" alt="Chibi 3D Contribution Graph" width="100%" />
 
 <br/><br/>
 

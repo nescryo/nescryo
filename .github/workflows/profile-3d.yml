@@ -8,47 +8,56 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: profile-3d-contrib
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    name: generate-github-profile-3d-contrib
+    name: generate-chibi-3d-contrib
     env:
       TZ: "Asia/Jakarta"
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          token: ${{ secrets.PAT_TOKEN }}
-      - uses: yoshi389111/github-profile-3d-contrib@0.7.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
-          USERNAME: ${{ github.repository_owner }}
+          token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Customize SVG (Transparent Background & Remove Bottom Stats)
-        run: |
-          python3 -c "
-          import glob, xml.etree.ElementTree as ET
-          ET.register_namespace('', 'http://www.w3.org/2000/svg')
-          for svg_path in glob.glob('profile-3d-contrib/*.svg'):
-              tree = ET.parse(svg_path)
-              root = tree.getroot()
-              to_remove = []
-              for child in list(root):
-                  # 1. Background rectangle (make transparent)
-                  if child.tag.endswith('rect') and (child.attrib.get('class') == 'fill-bg' or (child.attrib.get('width') == '1280' and child.attrib.get('height') == '850')):
-                      to_remove.append(child)
-                  # 2. Bottom stats (contributions, star icon, fork icon)
-                  texts = [t.text for t in child.iter() if t.text]
-                  if any('contributions' in (t or '').lower() for t in texts):
-                      to_remove.append(child)
-              for elem in to_remove:
-                  root.remove(elem)
-              tree.write(svg_path, encoding='utf-8')
-          "
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: chibi-3d-contrib/package-lock.json
+
+      - name: Install dependencies
+        working-directory: chibi-3d-contrib
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: chibi-3d-contrib
+        run: npx playwright-core install chromium --with-deps
+
+      - name: Fetch GitHub contributions
+        working-directory: chibi-3d-contrib
+        env:
+          GITHUB_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+          USERNAME: ${{ github.repository_owner }}
+        run: npm run fetch
+
+      - name: Render Chibi 3D contribution graph
+        working-directory: chibi-3d-contrib
+        run: npm run render:profile
 
       - name: Commit & Push
         run: |
           git config user.name "nescryo"
           git config user.email "muhammadryo15@gmail.com"
-          git add -A .
-          git commit -m "generated 3d contrib" || exit 0
+          git add chibi-3d-contrib/public/contrib-data.json chibi-3d-contrib/output/profile-chibi-3d.png
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: update chibi 3d contrib"
           git push

@@ -36,7 +36,7 @@ const isCapture = params.get('capture') === '1';
 const wantsOpaqueBg = params.get('bg') === 'dark';
 const dprParam = parseFloat(params.get('dpr') || '');
 const capturePixelRatio = Number.isFinite(dprParam) && dprParam > 0 ? Math.min(dprParam, 3) : 2;
-const LOOP_DURATION_SEC = 3.5;
+const LOOP_DURATION_SEC = 2.4;
 
 if (!isCapture || wantsOpaqueBg) {
   document.body.classList.add('preview-bg');
@@ -430,7 +430,41 @@ function resetAnimParts(parts) {
   parts.accentTop.rx = 0; parts.accentTop.ry = 0; parts.accentTop.rz = 0;
 }
 
-function buildSlotAnimConfig(charKey, colIdx, slotIdx, stackH, royalTier) {
+const TOP_ACTION_DURATIONS = {
+  hop: 0.28,
+  balance: 0.42,
+  banzai: 0.34,
+  march: 0.40,
+  elegantBow: 0.40,
+  tsunPhone: 0.42
+};
+
+function pickTopAction(charKey, colIdx, stackH, prevTopAction) {
+  if (charKey === 'luka') {
+    return prevTopAction === 'elegantBow' ? 'march' : 'elegantBow';
+  }
+  if (charKey === 'neru') {
+    if (stackH >= 4 && hash01(colIdx, stackH, 23) < 0.45 && prevTopAction !== 'balance') {
+      return 'balance';
+    }
+    if (prevTopAction === 'tsunPhone') {
+      return stackH >= 3 ? 'balance' : 'march';
+    }
+    return 'tsunPhone';
+  }
+
+  const pool =
+    stackH >= 3
+      ? ['balance', 'banzai', 'hop', 'march']
+      : ['banzai', 'hop', 'march'];
+  let idx = (colIdx + Math.floor(hash01(colIdx, stackH, 21) * pool.length)) % pool.length;
+  if (pool[idx] === prevTopAction) {
+    idx = (idx + 1) % pool.length;
+  }
+  return pool[idx];
+}
+
+function buildSlotAnimConfig(charKey, colIdx, slotIdx, stackH, royalTier, prevTopAction = null) {
   const isTop = slotIdx === stackH - 1;
   const rAction = hash01(colIdx, slotIdx, 11);
   let actionType = 'groove';
@@ -464,17 +498,16 @@ function buildSlotAnimConfig(charKey, colIdx, slotIdx, stackH, royalTier) {
         ? 2
         : 1;
 
-  // Staggered mini-hop for lively top-of-stack chibis (calm Luka stays poised)
-  const canHop =
-    isTop &&
-    charKey !== 'luka' &&
-    (hash01(colIdx, slotIdx, 8) < (charKey === 'rin' || charKey === 'teto' ? 0.68 : 0.48));
-  const hopStart = (colIdx * 0.19 + hash01(colIdx, slotIdx, 9) * 0.25) % 1;
-  const hopHeight = royalTier !== 'none' ? 0.085 : 0.125;
+  // Varied spotlight showcase actions exclusively for top-of-stack chibis
+  const topAction = isTop ? pickTopAction(charKey, colIdx, stackH, prevTopAction) : null;
+  const topActionStart = (colIdx * 0.6180339887 + 0.06) % 1;
+  const topActionDur = topAction ? TOP_ACTION_DURATIONS[topAction] || 0.34 : 0;
+  const hopHeight = royalTier !== 'none' ? 0.09 : 0.135;
 
   return {
     charKey,
     isTop,
+    royalTier,
     profile: CHAR_MOTION_PROFILES[charKey] || CHAR_MOTION_PROFILES.miku,
     actionType,
     actionStart,
@@ -484,8 +517,9 @@ function buildSlotAnimConfig(charKey, colIdx, slotIdx, stackH, royalTier) {
     doubleBlink,
     phaseOffset,
     bounceHarmonic,
-    canHop,
-    hopStart,
+    topAction,
+    topActionStart,
+    topActionDur,
     hopHeight
   };
 }
@@ -860,6 +894,7 @@ function buildContributionGraphScene(weeks) {
   }
   const animatedColumns = [];
   const animatedDiscs = [];
+  let prevTopAction = null;
 
   for (let i = 0; i < numCols; i++) {
     const dayEntry = recentDays[i];
@@ -964,12 +999,17 @@ function buildContributionGraphScene(weeks) {
         root.add(royalAnchor);
       }
 
+      const animCfg = buildSlotAnimConfig(charKey, i, s, stackH, royalTier, prevTopAction);
+      if (s === stackH - 1 && animCfg.topAction) {
+        prevTopAction = animCfg.topAction;
+      }
+
       columnSlots.push({
         slotIdx: s,
         basePosY: posY,
         baseRotY: rotY,
         baseRotZ: rotZ,
-        animCfg: buildSlotAnimConfig(charKey, i, s, stackH, royalTier),
+        animCfg,
         transform,
         royalAnchor,
         royalCape,
@@ -1076,7 +1116,7 @@ function buildContributionGraphScene(weeks) {
               blinkAmt = Math.max(blinkAmt, periodicPulse(progress, secondCenter, 0.026));
             }
           }
-          const eyeScaleY = 1 - 0.90 * blinkAmt;
+          let eyeScaleY = 1 - 0.90 * blinkAmt;
 
           // 3. Base idle arm motion (subtle gentle swing)
           let armLRz = -Math.sin(phase) * prof.armIdleAmp;
@@ -1088,11 +1128,17 @@ function buildContributionGraphScene(weeks) {
           let legLRz = 0;
           let legRRz = 0;
 
+          // Pre-check spotlight top-action window so generic burst yields smoothly during top showcase
+          const topU = cfg.topAction
+            ? periodicWindowPhase(progress, cfg.topActionStart, cfg.topActionDur)
+            : -1;
+          const topYield = topU >= 0 ? 1 - Math.sin(topU * Math.PI) : 1;
+
           // 4. Staggered per-chibi micro-action burst
           const actionDur = cfg.actionType === 'phoneCheck' ? 0.36 : 0.32;
           const actU = periodicWindowPhase(progress, cfg.actionStart, actionDur);
-          if (actU >= 0) {
-            const env = Math.sin(actU * Math.PI); // 0 -> 1 -> 0 smooth envelope
+          if (actU >= 0 && topYield > 0.01) {
+            const env = Math.sin(actU * Math.PI) * topYield; // 0 -> 1 -> 0 smooth envelope
             const envSmooth = env * env * (3 - 2 * env);
 
             if (cfg.actionType === 'waveR') {
@@ -1146,36 +1192,98 @@ function buildContributionGraphScene(weeks) {
             }
           }
 
-          // 5. Optional mini-hop exclusively for top-of-stack chibis (nobody stands above them!)
-          let hopAirborne = 0;
-          if (cfg.canHop) {
-            const hopU = periodicWindowPhase(progress, cfg.hopStart, 0.26);
-            if (hopU >= 0) {
-              if (hopU < 0.18) {
-                // Anticipation crouch squash
-                const q = Math.sin((hopU / 0.18) * Math.PI);
-                sy -= q * 0.042;
-                rotX += q * 0.04;
-              } else if (hopU < 0.80) {
-                // Smooth airborne arc
-                const airU = (hopU - 0.18) / 0.62;
-                hopAirborne = Math.sin(airU * Math.PI);
-                hopY = hopAirborne * cfg.hopHeight;
-                sy += Math.sin(airU * Math.PI * 2) * 0.024;
-                // Joyful arm lift & cute leg kick mid-air
-                armLRz -= hopAirborne * 0.38;
-                armRRz += hopAirborne * 0.38;
-                legLRx += hopAirborne * 0.26;
-                legRRx += hopAirborne * 0.26;
-                legLRz -= hopAirborne * 0.14;
-                legRRz += hopAirborne * 0.14;
-              } else {
-                // Soft landing plush squash
-                const landU = (hopU - 0.80) / 0.20;
-                const q = Math.sin(landU * Math.PI);
+          // 5. Varied spotlight showcase animations exclusively for top-of-stack chibis
+          let extraHairFlare = 0;
+          let extraHairSway = 0;
+          let extraHairX = 0;
+          let extraCapeFlutter = 0;
+
+          if (topU >= 0) {
+            const env = Math.sin(topU * Math.PI);
+            const envS = env * env * (3 - 2 * env);
+
+            if (cfg.topAction === 'hop') {
+              if (topU < 0.18) {
+                const q = Math.sin((topU / 0.18) * Math.PI);
                 sy -= q * 0.048;
-                rotX += q * 0.035;
+                rotX += q * 0.045;
+              } else if (topU < 0.80) {
+                const airU = (topU - 0.18) / 0.62;
+                const air = Math.sin(airU * Math.PI);
+                hopY = air * cfg.hopHeight;
+                sy += Math.sin(airU * Math.PI * 2) * 0.026;
+                armLRz -= air * 0.50;
+                armRRz += air * 0.50;
+                legLRx += air * 0.30;
+                legRRx += air * 0.30;
+                legLRz -= air * 0.16;
+                legRRz += air * 0.16;
+                extraHairFlare += air * 0.20;
+                extraCapeFlutter += air * 0.075;
+              } else {
+                const landU = (topU - 0.80) / 0.20;
+                const q = Math.sin(landU * Math.PI);
+                sy -= q * 0.052;
+                rotX += q * 0.038;
               }
+            } else if (cfg.topAction === 'balance') {
+              // Playful tightrope wobble on top of tall stacks
+              const wobble = Math.sin(topU * Math.PI * 2) * envS;
+              const flail = Math.sin(topU * Math.PI * 6) * env;
+              swayZ += wobble * 0.14;
+              rotY += wobble * 0.14;
+              armLRz -= envS * 0.48 + flail * 0.26;
+              armRRz += envS * 0.48 - flail * 0.26;
+              legLRx += Math.max(0, -wobble) * 0.26;
+              legRRx += Math.max(0, wobble) * 0.26;
+              extraHairSway += wobble * 0.18;
+              extraCapeFlutter += Math.abs(wobble) * 0.05;
+            } else if (cfg.topAction === 'banzai') {
+              // Joyful overhead double-arm cheer bounce
+              const pump = Math.abs(Math.sin(topU * Math.PI * 2));
+              armLRz -= envS * 0.84 + env * pump * 0.20;
+              armRRz += envS * 0.84 + env * pump * 0.20;
+              armLRx += envS * 0.22;
+              armRRx += envS * 0.22;
+              sy += env * Math.sin(topU * Math.PI * 4) * 0.034;
+              hopY = env * pump * 0.035;
+              swayZ += Math.sin(topU * Math.PI * 2) * env * 0.045;
+              extraHairFlare += env * pump * 0.16;
+              extraCapeFlutter += env * pump * 0.04;
+            } else if (cfg.topAction === 'march') {
+              // Playful alternating foot-tap & rhythmic arm swing perched on top
+              const step = Math.sin(topU * Math.PI * 4);
+              legLRx += envS * Math.max(0, step) * 0.42;
+              legRRx += envS * Math.max(0, -step) * 0.42;
+              armLRx -= envS * step * 0.36;
+              armRRx += envS * step * 0.36;
+              armLRz -= envS * 0.24;
+              armRRz += envS * 0.24;
+              swayZ += envS * step * 0.052;
+              rotY += envS * step * 0.09;
+              sy += envS * Math.abs(step) * 0.020;
+              extraHairSway += envS * step * 0.10;
+            } else if (cfg.topAction === 'elegantBow') {
+              // Luka's serene, regal forward bow with softly closing eyes
+              rotX += envS * 0.22;
+              sy -= envS * 0.024;
+              rotY += Math.sin(topU * Math.PI * 2) * env * 0.07;
+              armLRz -= envS * 0.30;
+              armRRz += envS * 0.30;
+              armLRx += envS * 0.16;
+              armRRx += envS * 0.16;
+              extraHairX += envS * 0.06;
+              eyeScaleY = Math.min(eyeScaleY, 1 - 0.86 * envS * envS);
+            } else if (cfg.topAction === 'tsunPhone') {
+              // Neru's tsundere turn away while raising & checking her phone
+              const tap = Math.sin(topU * Math.PI * 6) * 0.08;
+              rotY += envS * 0.34;
+              rotX -= envS * 0.045;
+              swayZ -= envS * 0.055;
+              armLRz -= envS * 0.68 + env * tap;
+              armLRx += envS * 0.46;
+              armRRz -= envS * 0.12;
+              extraHairSway += envS * 0.16;
             }
           }
 
@@ -1191,38 +1299,45 @@ function buildContributionGraphScene(weeks) {
 
           if (cfg.charKey === 'rin') {
             // Rin's oversized white ribbon bow loops perk up/down with her energetic bounce!
-            const perk = (hairLag * 0.5 + 0.5) * prof.hairAmp + hopAirborne * 0.14;
-            hairLRz = -perk;
-            hairRRz = perk;
-            hairLRx = -swayLag * 0.05;
-            hairRRx = swayLag * 0.05;
+            const perk = (hairLag * 0.5 + 0.5) * prof.hairAmp + extraHairFlare * 0.72;
+            hairLRz = -perk - extraHairSway * 0.45;
+            hairRRz = perk - extraHairSway * 0.45;
+            hairLRx = -swayLag * 0.05 + extraHairX;
+            hairRRx = swayLag * 0.05 + extraHairX;
           } else if (cfg.charKey === 'luka') {
             // Luka's flowing sakura hair sways softly & gracefully
-            const billow = hairLag * prof.hairAmp;
-            hairLRz = -Math.max(-0.02, billow) - swayLag * 0.028;
-            hairRRz = Math.max(-0.02, billow) - swayLag * 0.028;
-            hairLRx = Math.sin(phase - 0.6) * 0.022;
-            hairRRx = Math.sin(phase - 0.6) * 0.022;
+            const billow = hairLag * prof.hairAmp + extraHairFlare * 0.25;
+            hairLRz = -Math.max(-0.02, billow) - swayLag * 0.028 - extraHairSway * 0.25;
+            hairRRz = Math.max(-0.02, billow) - swayLag * 0.028 - extraHairSway * 0.25;
+            hairLRx = Math.sin(phase - 0.6) * 0.022 + extraHairX;
+            hairRRx = Math.sin(phase - 0.6) * 0.022 + extraHairX;
           } else if (cfg.charKey === 'len') {
             // Len's spiky back ponytail wags playfully & crown spikes bounce
-            hairRRz = hairLag * prof.hairAmp + hopAirborne * 0.14;
-            hairRRx = swayLag * 0.10;
+            hairRRz = hairLag * prof.hairAmp + extraHairFlare * 0.75 + extraHairSway * 0.65;
+            hairRRx = swayLag * 0.10 + extraHairX;
             const topScale = cfg.isTop ? 1.0 : 0.45;
-            accentRz = swayLag * prof.accentAmp * topScale;
-            accentRx = -hairLag * (prof.accentAmp * 0.7) * topScale;
+            accentRz = (swayLag * prof.accentAmp + extraHairSway * 0.55) * topScale;
+            accentRx = (-hairLag * (prof.accentAmp * 0.7) + extraHairX) * topScale;
           } else {
             // Miku twintails, Teto twin drills, Neru side ponytail (hairR)
-            const flare = hairLag * prof.hairAmp + hopAirborne * 0.18;
-            hairLRz = -flare - swayLag * 0.055;
-            hairRRz = flare - swayLag * 0.055;
-            hairLRx = Math.cos(phase - 0.5) * 0.06;
-            hairRRx = -Math.cos(phase - 0.5) * 0.06;
+            const flare = hairLag * prof.hairAmp + extraHairFlare;
+            hairLRz = -flare - swayLag * 0.055 - extraHairSway;
+            hairRRz = flare - swayLag * 0.055 - extraHairSway;
+            hairLRx = Math.cos(phase - 0.5) * 0.06 + extraHairX;
+            hairRRx = -Math.cos(phase - 0.5) * 0.06 + extraHairX;
 
             if (prof.accentAmp > 0) {
               // Teto's bouncy signature ahoge!
               const topScale = cfg.isTop ? 1.0 : 0.42;
-              accentRz = (Math.sin(2 * omega - cfg.phaseOffset - 0.4) * prof.accentAmp + hopAirborne * 0.16) * topScale;
-              accentRx = Math.cos(2 * omega - cfg.phaseOffset - 0.4) * (prof.accentAmp * 0.55) * topScale;
+              accentRz =
+                (Math.sin(2 * omega - cfg.phaseOffset - 0.4) * prof.accentAmp +
+                  extraHairFlare * 0.8 +
+                  extraHairSway * 0.7) *
+                topScale;
+              accentRx =
+                (Math.cos(2 * omega - cfg.phaseOffset - 0.4) * (prof.accentAmp * 0.55) +
+                  extraHairX) *
+                topScale;
             }
           }
 
@@ -1259,7 +1374,7 @@ function buildContributionGraphScene(weeks) {
               m.material.emissiveIntensity = m.baseEmissive * (0.88 + 0.42 * gleam);
             }
             if (slot.royalCape) {
-              slot.royalCape.rotation.x = Math.sin(2 * phase) * 0.018 + hopAirborne * 0.07;
+              slot.royalCape.rotation.x = Math.sin(2 * phase) * 0.018 + extraCapeFlutter;
               slot.royalCape.rotation.z = Math.cos(phase) * 0.012;
             }
           }

@@ -39,10 +39,10 @@ jobs:
         working-directory: chibi-3d-contrib
         run: npx playwright-core install chromium --with-deps
 
-      - name: Ensure FFmpeg is available
+      - name: Ensure Python Pillow (WebP) is available
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ffmpeg
+          if ! python3 -c "from PIL import Image, features; assert features.check('webp')" >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y python3-pil
           fi
 
       - name: Fetch GitHub contributions

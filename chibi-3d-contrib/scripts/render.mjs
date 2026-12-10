@@ -83,7 +83,18 @@ async function renderScene(browser, baseUrl, { query, width, height, outFile, om
 async function renderAnimatedWebP(
   browser,
   baseUrl,
-  { query, width, height, outFile, omitBackground, fps = 12, frames = 42, quality = 82 }
+  {
+    query,
+    width,
+    height,
+    outFile,
+    omitBackground,
+    fps = 15,
+    frames = 36,
+    quality = 58,
+    alphaQuality = 35,
+    method = 6
+  }
 ) {
   const page = await browser.newPage({
     viewport: { width, height },
@@ -119,43 +130,39 @@ async function renderAnimatedWebP(
     }
 
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    const frameDurationMs = Math.round(1000 / fps);
+    const encoderScript = path.join(__dirname, 'encode-webp.py');
     try {
       execFileSync(
-        'ffmpeg',
+        'python3',
         [
-          '-y',
-          '-framerate',
-          String(fps),
-          '-i',
-          path.join(framesDir, 'frame-%03d.png'),
-          '-c:v',
-          'libwebp_anim',
-          '-loop',
-          '0',
-          '-lossless',
-          '0',
-          '-quality',
+          encoderScript,
+          '--input-dir',
+          framesDir,
+          '--output',
+          outFile,
+          '--duration',
+          String(frameDurationMs),
+          '--quality',
           String(quality),
-          '-compression_level',
-          '4',
-          '-pix_fmt',
-          'yuva420p',
-          '-an',
-          outFile
+          '--alpha-quality',
+          String(alphaQuality),
+          '--method',
+          String(method)
         ],
         { stdio: ['ignore', 'pipe', 'pipe'] }
       );
     } catch (err) {
       const stderr = err?.stderr ? String(err.stderr).trim() : '';
       throw new Error(
-        `Failed to encode animated WebP with ffmpeg (${err.message})${stderr ? `\n${stderr}` : ''}`
+        `Failed to encode animated WebP with encode-webp.py (requires Python 3 + Pillow with WebP support): ${err.message}${stderr ? `\n${stderr}` : ''}`
       );
     }
 
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
     const sizeKB = (fs.statSync(outFile).size / 1024).toFixed(1);
     console.log(
-      `Rendered animation (${frames} frames @ ${fps}fps, ${sizeKB} KB in ${elapsedSec}s) -> ${outFile}`
+      `Rendered animation (${frames} frames @ ${fps}fps [${frameDurationMs}ms/f], ${sizeKB} KB in ${elapsedSec}s) -> ${outFile}`
     );
   } finally {
     await page.close();
@@ -231,13 +238,15 @@ async function main() {
     if (!staticOnly) {
       await renderAnimatedWebP(browser, baseUrl, {
         query: 'mode=graph&pattern=layered&days=14&capture=1&dpr=1.5',
-        width: 960,
-        height: 456,
+        width: 720,
+        height: 342,
         outFile: path.join(outputDir, 'profile-chibi-3d.webp'),
         omitBackground: true,
-        fps: 10,
-        frames: 35,
-        quality: 74
+        fps: 15,
+        frames: 36,
+        quality: 58,
+        alphaQuality: 35,
+        method: 6
       });
     }
 

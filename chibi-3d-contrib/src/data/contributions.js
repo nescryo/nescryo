@@ -39,23 +39,95 @@ export function dayToStackHeight(day, maxStack = STACK_ROSTER.length) {
   return countToStackHeight(day.count, maxStack);
 }
 
+const MONTH_SHORT_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+];
+
+function formatISODateUTC(dateObj) {
+  const y = dateObj.getUTCFullYear();
+  const m = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Parses an ISO date string ("YYYY-MM-DD") into numeric parts and short month name.
+ */
+export function parseISODate(isoStr) {
+  if (typeof isoStr !== 'string') return null;
+  const parts = isoStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [year, month, day] = parts;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return {
+    year,
+    month,
+    day,
+    monthLabel: MONTH_SHORT_NAMES[month - 1]
+  };
+}
+
+/**
+ * Groups consecutive days belonging to the same (year, month) into labeled spans
+ * so month headers align cleanly under their corresponding date columns.
+ */
+export function getMonthSpans(days) {
+  const spans = [];
+  for (let i = 0; i < days.length; i++) {
+    const parsed = parseISODate(days[i]?.displayDate || days[i]?.date);
+    if (!parsed) continue;
+    const key = `${parsed.year}-${parsed.month}`;
+    const prev = spans[spans.length - 1];
+    if (prev && prev.key === key && prev.endIdx === i - 1) {
+      prev.endIdx = i;
+    } else {
+      spans.push({
+        key,
+        label: parsed.monthLabel,
+        year: parsed.year,
+        startIdx: i,
+        endIdx: i
+      });
+    }
+  }
+  return spans;
+}
+
 /**
  * Flattens calendar weeks and returns the most recent `numDays` daily entries,
- * annotating each with its stable absolute calendar index for fallback seeding.
+ * annotating each with its stable absolute calendar index and resolved `displayDate`.
  */
 export function getRecentDays(weeks, numDays = 14) {
   const flat = (Array.isArray(weeks) ? weeks.flat() : []).map((d, idx) => ({
     ...d,
     _dayIndex: idx
   }));
+
+  let slice;
   if (flat.length >= numDays) {
-    return flat.slice(flat.length - numDays);
+    slice = flat.slice(flat.length - numDays);
+  } else {
+    const pad = Array.from({ length: numDays - flat.length }, (_, i) => ({
+      count: 0,
+      _dayIndex: -(numDays - flat.length - i)
+    }));
+    slice = [...pad, ...flat];
   }
-  const pad = Array.from({ length: numDays - flat.length }, (_, i) => ({
-    count: 0,
-    _dayIndex: -(numDays - flat.length - i)
-  }));
-  return [...pad, ...flat];
+
+  // Anchor fallback dates (for offline SVG-extracted JSON without `date`) to local today
+  const now = new Date();
+  const anchorUTC = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const len = slice.length;
+
+  return slice.map((d, i) => {
+    if (parseISODate(d.date)) {
+      return { ...d, displayDate: d.date };
+    }
+    const offsetDays = len - 1 - i;
+    const dt = new Date(anchorUTC - offsetDays * 86400000);
+    return { ...d, displayDate: formatISODateUTC(dt) };
+  });
 }
 
 function hashSeedString(str) {

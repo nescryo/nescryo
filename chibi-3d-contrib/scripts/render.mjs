@@ -131,7 +131,7 @@ async function main() {
     await renderScene(browser, baseUrl, {
       query: 'mode=graph&pattern=layered&days=14&capture=1',
       width: 1600,
-      height: 680,
+      height: 760,
       outFile: path.join(outputDir, 'profile-chibi-3d.png'),
       omitBackground: true
     });
@@ -140,7 +140,7 @@ async function main() {
       await renderScene(browser, baseUrl, {
         query: 'mode=graph&pattern=layered&days=14&demoRoyal=1&bg=dark&capture=1',
         width: 1600,
-        height: 680,
+        height: 760,
         outFile: path.join(outputDir, 'preview-royal.png'),
         omitBackground: false
       });

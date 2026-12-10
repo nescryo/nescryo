@@ -18,10 +18,12 @@ import {
 import {
   STACK_ROSTER,
   dayToStackHeight,
+  getMonthSpans,
   getRecentDays,
   getRoyalTier,
   getShuffledRosterForDay,
   loadContributionWeeks,
+  parseISODate,
   pickCharacterForSlot
 } from './data/contributions.js';
 
@@ -396,6 +398,157 @@ function buildTrioShowcaseScene() {
 }
 
 /**
+ * Builds a crisp high-DPI obsidian nameplate placed directly beneath the pedestal showing
+ * each column's day number on row 1 and grouped month span labels on row 2.
+ * High-contrast dark pill backing guarantees legibility on both GitHub Light and Dark themes.
+ */
+function buildDateMonthPlate({
+  recentDays,
+  plateWidth,
+  offsetX,
+  slotSpacing,
+  frontDir
+}) {
+  const canvasW = 2048;
+  const canvasH = 148;
+  const plateHeight = plateWidth * (canvasH / canvasW);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+
+  // Helper for rounded rectangle path
+  const roundRect = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  };
+
+  // Sleek obsidian pill surface matching pedestal aesthetic
+  const pad = 4;
+  const grad = ctx.createLinearGradient(0, pad, 0, canvasH - pad);
+  grad.addColorStop(0, '#141c2e');
+  grad.addColorStop(1, '#0c111d');
+  roundRect(pad, pad, canvasW - pad * 2, canvasH - pad * 2, 22);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+  ctx.stroke();
+
+  // Subtle horizontal divider separating Date row (top) and Month row (bottom)
+  const dividerY = 78;
+  ctx.beginPath();
+  ctx.moveTo(28, dividerY);
+  ctx.lineTo(canvasW - 28, dividerY);
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.stroke();
+
+  const worldXToPx = (wx) => ((wx + plateWidth * 0.5) / plateWidth) * canvasW;
+  const cellPx = (slotSpacing / plateWidth) * canvasW;
+
+  // Row 1: Date numbers centered precisely under each chibi column
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 40px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+  for (let i = 0; i < recentDays.length; i++) {
+    const dayEntry = recentDays[i];
+    const parsed = parseISODate(dayEntry?.displayDate || dayEntry?.date);
+    if (!parsed) continue;
+
+    const px = worldXToPx(offsetX + i * slotSpacing);
+    const royalTier = getRoyalTier(dayEntry?.count);
+
+    if (royalTier === 'king') {
+      ctx.fillStyle = '#fda4af';
+    } else if (royalTier === 'crown') {
+      ctx.fillStyle = '#fde047';
+    } else if ((dayEntry?.count || 0) > 0) {
+      ctx.fillStyle = '#f1f5f9';
+    } else {
+      ctx.fillStyle = '#64748b';
+    }
+
+    ctx.fillText(String(parsed.day), px, 42);
+  }
+
+  // Row 2: Grouped month labels + clean span accent lines beneath the dates
+  const monthSpans = getMonthSpans(recentDays);
+  const monthRowY = 113;
+  ctx.font = '700 31px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+  for (let sIdx = 0; sIdx < monthSpans.length; sIdx++) {
+    const span = monthSpans[sIdx];
+    const startPx = worldXToPx(offsetX + span.startIdx * slotSpacing);
+    const endPx = worldXToPx(offsetX + span.endIdx * slotSpacing);
+    const midPx = (startPx + endPx) * 0.5;
+    const spanLeft = startPx - cellPx * 0.42;
+    const spanRight = endPx + cellPx * 0.42;
+
+    const labelText = span.label.toUpperCase();
+    const textW = ctx.measureText(labelText).width;
+    const lineGap = 18;
+
+    // Flanking accent lines when the month span is wide enough
+    if (midPx - textW * 0.5 - lineGap > spanLeft + 14) {
+      ctx.beginPath();
+      ctx.moveTo(spanLeft, monthRowY);
+      ctx.lineTo(midPx - textW * 0.5 - lineGap, monthRowY);
+      ctx.moveTo(midPx + textW * 0.5 + lineGap, monthRowY);
+      ctx.lineTo(spanRight, monthRowY);
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+      ctx.stroke();
+    }
+
+    // Subtle vertical tick marking the boundary between consecutive months
+    if (sIdx > 0) {
+      const boundaryPx = startPx - cellPx * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(boundaryPx, dividerY + 12);
+      ctx.lineTo(boundaryPx, canvasH - 16);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText(labelText, midPx, monthRowY + 1);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  texture.needsUpdate = true;
+
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(plateWidth, plateHeight),
+    new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      toneMapped: false
+    })
+  );
+
+  // Tilt perpendicular to frontDir so typography has zero perspective/projection foreshortening
+  mesh.rotation.x = -Math.atan2(frontDir.y, frontDir.z);
+
+  return { mesh, plateHeight };
+}
+
+/**
  * Builds the 2D-layout, 3D-diorama Contribution Shelf for the most recent N days (default 14 days / 2 weeks).
  * Uses the Trio Showcase front-facing pedestal aesthetic with a straight OrthographicCamera so every
  * stacked chibi (up to STACK_ROSTER.length high, extensible as more characters are added) is crystal clear.
@@ -524,11 +677,39 @@ function buildContributionGraphScene(weeks) {
     root.add(createInstancedCharacterBatch(templates[key], batches[key]));
   }
 
-  // Fixed reference 3D bounds for numCols x maxStack (including headroom for Royal Crown on peak)
+  const frontDir = new THREE.Vector3(0, 0.132, 1.0).normalize();
+
+  // Crisp date & month nameplate aligned directly beneath the pedestal front edge
+  const { mesh: labelPlate, plateHeight } = buildDateMonthPlate({
+    recentDays,
+    plateWidth: pedestalWidth,
+    offsetX,
+    slotSpacing,
+    frontDir
+  });
+  const labelPlateZ = pedestalDepth / 2;
+  const labelPlateY = -pedestalHeight - 0.18 - plateHeight * 0.5;
+  labelPlate.position.set(0, labelPlateY, labelPlateZ);
+  root.add(labelPlate);
+
+  // Fixed reference 3D bounds for numCols x maxStack (including headroom for Royal Crown & bottom nameplate)
   const halfW = pedestalWidth / 2 + 0.35;
   const halfD = pedestalDepth / 2 + 0.20;
+  const minBotY = labelPlateY - plateHeight * 0.5 - 0.08;
   const maxTopY = 0.03 + maxStack * stackStepY + 0.68;
   const corners = [
+    new THREE.Vector3(-halfW, minBotY, -halfD),
+    new THREE.Vector3(halfW, minBotY, -halfD),
+    new THREE.Vector3(-halfW, minBotY, halfD),
+    new THREE.Vector3(halfW, minBotY, halfD),
+    new THREE.Vector3(-halfW, maxTopY, -halfD),
+    new THREE.Vector3(halfW, maxTopY, -halfD),
+    new THREE.Vector3(-halfW, maxTopY, halfD),
+    new THREE.Vector3(halfW, maxTopY, halfD)
+  ];
+
+  // Fit directional shadow frustum tightly around the shelf (pedestal + chibis) for hero-grade shadows
+  const shadowCorners = [
     new THREE.Vector3(-halfW, -pedestalHeight - 0.08, -halfD),
     new THREE.Vector3(halfW, -pedestalHeight - 0.08, -halfD),
     new THREE.Vector3(-halfW, -pedestalHeight - 0.08, halfD),
@@ -538,17 +719,14 @@ function buildContributionGraphScene(weeks) {
     new THREE.Vector3(-halfW, maxTopY, halfD),
     new THREE.Vector3(halfW, maxTopY, halfD)
   ];
-
-  // Fit directional shadow frustum tightly around the shelf for hero-grade shadows
   keyLight.target.position.set(0, maxTopY * 0.36, 0);
-  fitGraphShadowFrustum(corners);
+  fitGraphShadowFrustum(shadowCorners);
 
   // Front-facing OrthographicCamera with a slight studio downward tilt (~7.5 deg)
   activeCamera = orthoCamera;
   controls.object = activeCamera;
 
-  const frontDir = new THREE.Vector3(0, 0.132, 1.0).normalize();
-  const baseTarget = new THREE.Vector3(0, maxTopY * 0.45, 0);
+  const baseTarget = new THREE.Vector3(0, (maxTopY + minBotY) * 0.45, 0);
   const camDist = 60;
   orthoCamera.position.copy(baseTarget).addScaledVector(frontDir, camDist);
   orthoCamera.lookAt(baseTarget);

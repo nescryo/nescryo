@@ -80,6 +80,51 @@ async function renderScene(browser, baseUrl, { query, width, height, outFile, om
   console.log(`Rendered -> ${outFile}`);
 }
 
+function encodeWebPFromFrames({
+  framesDir,
+  outFile,
+  fps,
+  quality,
+  firstFrameQuality,
+  alphaQuality,
+  method,
+  overlayPath = null
+}) {
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  const frameDurationMs = Math.round(1000 / fps);
+  const encoderScript = path.join(__dirname, 'encode-webp.py');
+  const encoderArgs = [
+    encoderScript,
+    '--input-dir',
+    framesDir,
+    '--output',
+    outFile,
+    '--duration',
+    String(frameDurationMs),
+    '--quality',
+    String(quality),
+    '--alpha-quality',
+    String(alphaQuality),
+    '--method',
+    String(method)
+  ];
+  if (firstFrameQuality !== null && firstFrameQuality !== undefined) {
+    encoderArgs.push('--first-frame-quality', String(firstFrameQuality));
+  }
+  if (overlayPath) {
+    encoderArgs.push('--overlay', overlayPath);
+  }
+  try {
+    execFileSync('python3', encoderArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (err) {
+    const stderr = err?.stderr ? String(err.stderr).trim() : '';
+    throw new Error(
+      `Failed to encode animated WebP with encode-webp.py (requires Python 3 + Pillow with WebP support): ${err.message}${stderr ? `\n${stderr}` : ''}`
+    );
+  }
+  return { frameDurationMs, sizeKB: (fs.statSync(outFile).size / 1024).toFixed(1) };
+}
+
 async function renderAnimatedWebP(
   browser,
   baseUrl,
@@ -88,6 +133,7 @@ async function renderAnimatedWebP(
     width,
     height,
     outFile,
+    lightOutFile = null,
     omitBackground,
     fps = 12.5,
     frames = 30,
@@ -116,6 +162,43 @@ async function renderAnimatedWebP(
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
     const startedAt = Date.now();
+    let darkLabelsPath = null;
+    let lightLabelsPath = null;
+
+    if (lightOutFile) {
+      // Capture static dark & light label layers once, then render the 30 animated 3D frames once
+      darkLabelsPath = path.join(framesDir, 'labels-dark.png');
+      lightLabelsPath = path.join(framesDir, 'labels-light.png');
+
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            window.__SET_LABEL_THEME__('dark');
+            window.__SET_CAPTURE_LAYER__('labels');
+            requestAnimationFrame(() => resolve());
+          })
+      );
+      await page.screenshot({ path: darkLabelsPath, omitBackground: true });
+
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            window.__SET_LABEL_THEME__('light');
+            window.__SET_CAPTURE_LAYER__('labels');
+            requestAnimationFrame(() => resolve());
+          })
+      );
+      await page.screenshot({ path: lightLabelsPath, omitBackground: true });
+
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            window.__SET_CAPTURE_LAYER__('scene');
+            requestAnimationFrame(() => resolve());
+          })
+      );
+    }
+
     for (let f = 0; f < frames; f++) {
       const progress = f / frames;
       await page.evaluate(
@@ -130,41 +213,38 @@ async function renderAnimatedWebP(
       await page.screenshot({ path: framePath, omitBackground });
     }
 
-    fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    const frameDurationMs = Math.round(1000 / fps);
-    const encoderScript = path.join(__dirname, 'encode-webp.py');
-    const encoderArgs = [
-      encoderScript,
-      '--input-dir',
+    const darkRes = encodeWebPFromFrames({
       framesDir,
-      '--output',
       outFile,
-      '--duration',
-      String(frameDurationMs),
-      '--quality',
-      String(quality),
-      '--alpha-quality',
-      String(alphaQuality),
-      '--method',
-      String(method)
-    ];
-    if (firstFrameQuality !== null && firstFrameQuality !== undefined) {
-      encoderArgs.push('--first-frame-quality', String(firstFrameQuality));
-    }
-    try {
-      execFileSync('python3', encoderArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (err) {
-      const stderr = err?.stderr ? String(err.stderr).trim() : '';
-      throw new Error(
-        `Failed to encode animated WebP with encode-webp.py (requires Python 3 + Pillow with WebP support): ${err.message}${stderr ? `\n${stderr}` : ''}`
+      fps,
+      quality,
+      firstFrameQuality,
+      alphaQuality,
+      method,
+      overlayPath: darkLabelsPath
+    });
+    const elapsedDark = ((Date.now() - startedAt) / 1000).toFixed(1);
+    console.log(
+      `Rendered animation (${frames} frames @ ${fps}fps [${darkRes.frameDurationMs}ms/f], ${darkRes.sizeKB} KB in ${elapsedDark}s) -> ${outFile}`
+    );
+
+    if (lightOutFile) {
+      const lightStart = Date.now();
+      const lightRes = encodeWebPFromFrames({
+        framesDir,
+        outFile: lightOutFile,
+        fps,
+        quality,
+        firstFrameQuality,
+        alphaQuality,
+        method,
+        overlayPath: lightLabelsPath
+      });
+      const elapsedLight = ((Date.now() - lightStart) / 1000).toFixed(1);
+      console.log(
+        `Encoded light-theme animation (${frames} frames @ ${fps}fps [${lightRes.frameDurationMs}ms/f], ${lightRes.sizeKB} KB in ${elapsedLight}s) -> ${lightOutFile}`
       );
     }
-
-    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
-    const sizeKB = (fs.statSync(outFile).size / 1024).toFixed(1);
-    console.log(
-      `Rendered animation (${frames} frames @ ${fps}fps [${frameDurationMs}ms/f], ${sizeKB} KB in ${elapsedSec}s) -> ${outFile}`
-    );
   } finally {
     await page.close();
     fs.rmSync(framesDir, { recursive: true, force: true });
@@ -228,20 +308,28 @@ async function main() {
 
     if (!animOnly) {
       await renderScene(browser, baseUrl, {
-        query: 'mode=graph&pattern=layered&days=14&capture=1',
+        query: 'mode=graph&pattern=layered&days=14&theme=dark&capture=1',
         width: 1600,
         height: 760,
         outFile: path.join(outputDir, 'profile-chibi-3d.png'),
+        omitBackground: true
+      });
+      await renderScene(browser, baseUrl, {
+        query: 'mode=graph&pattern=layered&days=14&theme=light&capture=1',
+        width: 1600,
+        height: 760,
+        outFile: path.join(outputDir, 'profile-chibi-3d-light.png'),
         omitBackground: true
       });
     }
 
     if (!staticOnly) {
       await renderAnimatedWebP(browser, baseUrl, {
-        query: 'mode=graph&pattern=layered&days=14&capture=1&dpr=2',
+        query: 'mode=graph&pattern=layered&days=14&theme=dark&capture=1&dpr=2',
         width: 1200,
         height: 570,
         outFile: path.join(outputDir, 'profile-chibi-3d.webp'),
+        lightOutFile: path.join(outputDir, 'profile-chibi-3d-light.webp'),
         omitBackground: true,
         fps: 12.5,
         frames: 30,

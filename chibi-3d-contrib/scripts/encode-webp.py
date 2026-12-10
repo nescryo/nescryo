@@ -69,6 +69,12 @@ def main() -> int:
         "--alpha-quality", type=int, default=100, help="Alpha plane quality (0-100; 100=lossless)"
     )
     parser.add_argument("--method", type=int, default=5, help="WebP compression effort (0-6)")
+    parser.add_argument(
+        "--overlay",
+        type=str,
+        default=None,
+        help="Optional static RGBA PNG overlay alpha-composited onto every frame (e.g., themed labels)",
+    )
     args = parser.parse_args()
 
     if not features.check("webp"):
@@ -81,10 +87,18 @@ def main() -> int:
         print(f"No PNG frames found matching {pattern}", file=sys.stderr)
         return 1
 
+    overlay_img = None
+    if args.overlay:
+        with Image.open(args.overlay) as ov:
+            overlay_img = ov.convert("RGBA")
+
     frames = []
     for path in frame_paths:
         with Image.open(path) as img:
-            frames.append(img.convert("RGBA"))
+            rgba = img.convert("RGBA")
+            if overlay_img is not None:
+                rgba = Image.alpha_composite(rgba, overlay_img)
+            frames.append(rgba)
 
     out_dir = os.path.dirname(os.path.abspath(args.output))
     os.makedirs(out_dir, exist_ok=True)

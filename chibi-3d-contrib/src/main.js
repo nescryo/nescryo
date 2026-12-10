@@ -30,6 +30,7 @@ import {
 const params = new URLSearchParams(window.location.search);
 let currentMode = params.get('mode') === 'trio' ? 'trio' : 'graph';
 let currentPattern = params.get('pattern') === 'byLevel' ? 'byLevel' : 'layered';
+let currentLabelTheme = params.get('theme') === 'light' ? 'light' : 'dark';
 const recentDaysCount = Math.max(7, Math.min(28, parseInt(params.get('days') || '14', 10) || 14));
 const demoRoyal = params.get('demoRoyal') === '1';
 const isCapture = params.get('capture') === '1';
@@ -302,6 +303,8 @@ const royalCapeTemplate = buildRoyalCape();
 
 let activeContent = null;
 let activeAnimator = null;
+let activeLabelPlate = null;
+let activeLabelRedraw = null;
 let cachedWeeks = null;
 
 function resetRimLights() {
@@ -311,6 +314,8 @@ function resetRimLights() {
 
 function clearActiveContent() {
   activeAnimator = null;
+  activeLabelPlate = null;
+  activeLabelRedraw = null;
   resetRimLights();
   if (!activeContent) return;
   scene.remove(activeContent);
@@ -762,15 +767,60 @@ function createContactShadowTexture() {
 }
 
 /**
+ * Creates a vertical gradient AO texture mapped polar-style onto a small dome cap
+ * resting over a lower chibi's hair crown beneath the chibi stacked on top of it.
+ */
+function createStackCrownShadowTexture() {
+  const w = 16;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  // Canvas y=0 maps to Three.js v=1 (top pole of dome cap), y=h maps to v=0 (outer rim)
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, 'rgba(4, 7, 16, 0.56)');
+  grad.addColorStop(0.45, 'rgba(4, 7, 16, 0.34)');
+  grad.addColorStop(0.78, 'rgba(4, 7, 16, 0.12)');
+  grad.addColorStop(1.0, 'rgba(4, 7, 16, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const LABEL_THEME_PALETTES = {
+  dark: {
+    activeDate: '#f1f5f9',
+    emptyDate: '#64748b',
+    month: '#94a3b8',
+    crown: '#fde047',
+    king: '#fda4af'
+  },
+  light: {
+    activeDate: '#1e293b',
+    emptyDate: '#94a3b8',
+    month: '#64748b',
+    crown: '#ca8a04',
+    king: '#e11d48'
+  }
+};
+
+/**
  * Builds clean text-only date and month labels placed directly beneath the pedestal:
  * row 1 shows each column's day number and row 2 shows muted grouped month labels.
+ * Supports switching between dedicated dark-mode (bright text) and light-mode (dark text) palettes.
  */
 function buildDateMonthPlate({
   recentDays,
   plateWidth,
   offsetX,
   slotSpacing,
-  frontDir
+  frontDir,
+  theme = 'dark'
 }) {
   const canvasW = 2048;
   const canvasH = 114;
@@ -782,40 +832,7 @@ function buildDateMonthPlate({
   const ctx = canvas.getContext('2d');
 
   const worldXToPx = (wx) => ((wx + plateWidth * 0.5) / plateWidth) * canvasW;
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // Row 1: Date numbers centered precisely under each chibi column
-  // Neutral slate hues maintain crisp legibility on both GitHub Dark and Light themes without halo/card chrome
-  ctx.font = '600 38px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-
-  for (let i = 0; i < recentDays.length; i++) {
-    const dayEntry = recentDays[i];
-    const parsed = parseISODate(dayEntry?.displayDate || dayEntry?.date);
-    if (!parsed) continue;
-
-    const px = worldXToPx(offsetX + i * slotSpacing);
-    const royalTier = getRoyalTier(dayEntry?.count);
-
-    if (royalTier === 'king') {
-      ctx.fillStyle = '#f43f5e';
-    } else if (royalTier === 'crown') {
-      ctx.fillStyle = '#eab308';
-    } else if ((dayEntry?.count || 0) > 0) {
-      ctx.fillStyle = '#8b9bb4';
-    } else {
-      ctx.fillStyle = '#536278';
-    }
-
-    ctx.fillText(String(parsed.day), px, 36);
-  }
-
-  // Row 2: Muted grouped month labels beneath the dates (text-only, centered manually with tracking)
   const monthSpans = getMonthSpans(recentDays);
-  const monthRowY = 86;
-  ctx.font = '600 24px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#68788f';
 
   const drawTrackedCentered = (text, centerX, y, tracking) => {
     const chars = Array.from(text);
@@ -828,18 +845,57 @@ function buildDateMonthPlate({
     }
   };
 
-  for (let sIdx = 0; sIdx < monthSpans.length; sIdx++) {
-    const span = monthSpans[sIdx];
-    const startPx = worldXToPx(offsetX + span.startIdx * slotSpacing);
-    const endPx = worldXToPx(offsetX + span.endIdx * slotSpacing);
-    const midPx = (startPx + endPx) * 0.5;
-    drawTrackedCentered(span.label.toUpperCase(), midPx, monthRowY, 3.5);
-  }
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  texture.needsUpdate = true;
+
+  const redraw = (nextTheme = 'dark') => {
+    const palette = LABEL_THEME_PALETTES[nextTheme] || LABEL_THEME_PALETTES.dark;
+    ctx.clearRect(0, 0, canvasW, canvasH);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Row 1: Date numbers centered precisely under each chibi column
+    ctx.font = '600 38px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+    for (let i = 0; i < recentDays.length; i++) {
+      const dayEntry = recentDays[i];
+      const parsed = parseISODate(dayEntry?.displayDate || dayEntry?.date);
+      if (!parsed) continue;
+
+      const px = worldXToPx(offsetX + i * slotSpacing);
+      const royalTier = getRoyalTier(dayEntry?.count);
+
+      if (royalTier === 'king') {
+        ctx.fillStyle = palette.king;
+      } else if (royalTier === 'crown') {
+        ctx.fillStyle = palette.crown;
+      } else if ((dayEntry?.count || 0) > 0) {
+        ctx.fillStyle = palette.activeDate;
+      } else {
+        ctx.fillStyle = palette.emptyDate;
+      }
+
+      ctx.fillText(String(parsed.day), px, 36);
+    }
+
+    // Row 2: Muted grouped month labels beneath the dates (text-only, centered manually with tracking)
+    const monthRowY = 86;
+    ctx.font = '600 24px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillStyle = palette.month;
+
+    for (let sIdx = 0; sIdx < monthSpans.length; sIdx++) {
+      const span = monthSpans[sIdx];
+      const startPx = worldXToPx(offsetX + span.startIdx * slotSpacing);
+      const endPx = worldXToPx(offsetX + span.endIdx * slotSpacing);
+      const midPx = (startPx + endPx) * 0.5;
+      drawTrackedCentered(span.label.toUpperCase(), midPx, monthRowY, 3.5);
+    }
+
+    texture.needsUpdate = true;
+  };
+
+  redraw(theme);
 
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(plateWidth, plateHeight),
@@ -854,7 +910,7 @@ function buildDateMonthPlate({
   // Tilt perpendicular to frontDir so typography has zero perspective/projection foreshortening
   mesh.rotation.x = -Math.atan2(frontDir.y, frontDir.z);
 
-  return { mesh, plateHeight };
+  return { mesh, plateHeight, redraw };
 }
 
 /**
@@ -874,21 +930,22 @@ function buildContributionGraphScene(weeks) {
   const numCols = recentDays.length;
 
   const slotSpacing = 1.48;
-  const stackStepY = 1.22;
+  // Slightly tighter vertical step so upper plushies nestle softly onto the lower chibi's domed head
+  const stackStepY = 1.175;
   const totalSpan = (numCols - 1) * slotSpacing;
   const offsetX = -totalSpan / 2;
 
-  // Sleek dark obsidian display pedestal matching the Trio Showcase aesthetic
-  const pedestalWidth = totalSpan + 2.3;
-  const pedestalDepth = 2.75;
-  const pedestalHeight = 0.42;
+  // Slim matte obsidian display shelf proportional to the clean text-only footer
+  const pedestalWidth = totalSpan + 1.85;
+  const pedestalDepth = 2.15;
+  const pedestalHeight = 0.26;
   const pedestal = new THREE.Mesh(
-    new RoundedBoxGeometry(pedestalWidth, pedestalHeight, pedestalDepth, 5, 0.13),
+    new RoundedBoxGeometry(pedestalWidth, pedestalHeight, pedestalDepth, 5, 0.085),
     new THREE.MeshStandardMaterial({
       color: '#101524',
-      roughness: 0.48,
-      metalness: 0.22,
-      envMapIntensity: 0.28
+      roughness: 0.50,
+      metalness: 0.20,
+      envMapIntensity: 0.26
     })
   );
   pedestal.position.set(0, -pedestalHeight / 2, 0);
@@ -902,6 +959,11 @@ function buildContributionGraphScene(weeks) {
     transparent: true,
     depthWrite: false
   });
+  // Soft domed crown shadow cap placed on top of any chibi supporting another chibi above it
+  const crownShadowGeo = new THREE.SphereGeometry(0.42, 24, 10, 0, Math.PI * 2, 0, 0.86);
+  crownShadowGeo.scale(0.96, 0.32, 0.84);
+  crownShadowGeo.translate(0, 1.182, 0);
+  const crownShadowTexture = createStackCrownShadowTexture();
   const baseFloorY = 0.003;
 
   const batches = {};
@@ -928,13 +990,16 @@ function buildContributionGraphScene(weeks) {
     for (let s = 0; s < stackH; s++) {
       const charKey = pickCharacterForSlot(s, stackH, currentPattern, dayRoster);
       const jitter = cellJitter(0, i, s);
+      const tiltJitter = cellJitter(1, i, s);
+      const shiftJitter = cellJitter(3, i, s);
       const posY = baseFloorY + s * stackStepY;
-      const rotY = jitter * 0.11;
-      const rotZ = jitter * 0.008;
+      // Subtle handcrafted offset & tilt on upper stacked slots so towers feel playful rather than robotic
+      const baseOffsetX = s === 0 ? 0 : shiftJitter * 0.030;
+      const rotY = jitter * 0.12;
+      const rotZ = s === 0 ? tiltJitter * 0.012 : tiltJitter * 0.026;
 
       const transform = {
-        position: new THREE.Vector3(x, posY, 0.04),
-        // Gentle natural head turn toward viewer while keeping towers strictly vertical & grounded
+        position: new THREE.Vector3(x + baseOffsetX, posY, 0.04),
         rotationX: 0,
         rotationY: rotY,
         rotationZ: rotZ,
@@ -949,6 +1014,24 @@ function buildContributionGraphScene(weeks) {
         batches[charKey].push(transform);
       }
 
+      let crownShadow = null;
+      if (s < stackH - 1) {
+        const crownShadowMat = new THREE.MeshBasicMaterial({
+          map: crownShadowTexture,
+          transparent: true,
+          opacity: 1.0,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1
+        });
+        crownShadow = new THREE.Mesh(crownShadowGeo, crownShadowMat);
+        crownShadow.rotation.order = 'ZYX';
+        crownShadow.position.set(x + baseOffsetX, posY, 0.04);
+        crownShadow.rotation.set(0, rotY, rotZ, 'ZYX');
+        root.add(crownShadow);
+      }
+
       let royalAnchor = null;
       let royalCape = null;
       const royalMaterials = [];
@@ -957,7 +1040,7 @@ function buildContributionGraphScene(weeks) {
       if (s === stackH - 1 && royalTier !== 'none') {
         royalAnchor = new THREE.Group();
         royalAnchor.rotation.order = 'ZYX';
-        royalAnchor.position.set(x, posY, 0.04);
+        royalAnchor.position.set(x + baseOffsetX, posY, 0.04);
         royalAnchor.rotation.set(0, rotY, rotZ, 'ZYX');
 
         const crown = royalCrownTemplate.clone();
@@ -994,11 +1077,13 @@ function buildContributionGraphScene(weeks) {
 
       columnSlots.push({
         slotIdx: s,
+        baseOffsetX,
         basePosY: posY,
         baseRotY: rotY,
         baseRotZ: rotZ,
         animCfg,
         transform,
+        crownShadow,
         royalAnchor,
         royalCape,
         royalMaterials
@@ -1030,7 +1115,8 @@ function buildContributionGraphScene(weeks) {
       for (const col of animatedColumns) {
         for (const slot of col.slots) {
           const t = slot.transform;
-          t.position.set(col.baseX, slot.basePosY, 0.04);
+          const restX = col.baseX + slot.baseOffsetX;
+          t.position.set(restX, slot.basePosY, 0.04);
           t.rotationX = 0;
           t.rotationY = slot.baseRotY;
           t.rotationZ = slot.baseRotZ;
@@ -1038,8 +1124,14 @@ function buildContributionGraphScene(weeks) {
           t.scaleY = 1;
           t.scaleZ = 1;
           resetAnimParts(t.parts);
+          if (slot.crownShadow) {
+            slot.crownShadow.position.set(restX, slot.basePosY, 0.04);
+            slot.crownShadow.rotation.set(0, slot.baseRotY, slot.baseRotZ, 'ZYX');
+            slot.crownShadow.scale.set(1, 1, 1);
+            slot.crownShadow.material.opacity = 1.0;
+          }
           if (slot.royalAnchor) {
-            slot.royalAnchor.position.set(col.baseX, slot.basePosY, 0.04);
+            slot.royalAnchor.position.set(restX, slot.basePosY, 0.04);
             slot.royalAnchor.rotation.set(0, slot.baseRotY, slot.baseRotZ, 'ZYX');
             slot.royalAnchor.scale.set(1, 1, 1);
             for (const m of slot.royalMaterials) {
@@ -1320,9 +1412,10 @@ function buildContributionGraphScene(weeks) {
 
           const sxz = 1 / Math.sqrt(sy);
           const rotZ = slot.baseRotZ + swayZ;
+          const slotX = curX + slot.baseOffsetX;
 
           const t = slot.transform;
-          t.position.set(curX, curY + hopY, 0.04);
+          t.position.set(slotX, curY + hopY, 0.04);
           t.rotationX = rotX;
           t.rotationY = rotY;
           t.rotationZ = rotZ;
@@ -1341,8 +1434,26 @@ function buildContributionGraphScene(weeks) {
           p.hairR.rx = hairRRx; p.hairR.ry = 0; p.hairR.rz = hairRRz;
           p.accentTop.rx = accentRx; p.accentTop.ry = 0; p.accentTop.rz = accentRz;
 
+          if (slot.crownShadow) {
+            slot.crownShadow.position.set(slotX, curY + hopY, 0.04);
+            slot.crownShadow.rotation.set(rotX, rotY, rotZ, 'ZYX');
+            slot.crownShadow.scale.set(sxz, sy, sxz);
+          }
+          // Soften the crown shadow beneath a hopping top chibi for natural airborne separation
+          if (slot.slotIdx > 0 && hopY > 0) {
+            const belowSlot = col.slots[slot.slotIdx - 1];
+            if (belowSlot?.crownShadow) {
+              belowSlot.crownShadow.material.opacity = Math.max(0.22, 1.0 - hopY * 4.8);
+            }
+          } else if (slot.slotIdx > 0) {
+            const belowSlot = col.slots[slot.slotIdx - 1];
+            if (belowSlot?.crownShadow) {
+              belowSlot.crownShadow.material.opacity = 1.0;
+            }
+          }
+
           if (slot.royalAnchor) {
-            slot.royalAnchor.position.set(curX, curY + hopY, 0.04);
+            slot.royalAnchor.position.set(slotX, curY + hopY, 0.04);
             slot.royalAnchor.rotation.set(rotX, rotY, rotZ, 'ZYX');
             slot.royalAnchor.scale.set(sxz, sy, sxz);
 
@@ -1371,15 +1482,16 @@ function buildContributionGraphScene(weeks) {
   const frontDir = new THREE.Vector3(0, 0.132, 1.0).normalize();
 
   // Clean text-only date & month labels aligned directly beneath the pedestal front edge
-  const { mesh: labelPlate, plateHeight } = buildDateMonthPlate({
+  const { mesh: labelPlate, plateHeight, redraw: redrawLabels } = buildDateMonthPlate({
     recentDays,
     plateWidth: pedestalWidth,
     offsetX,
     slotSpacing,
-    frontDir
+    frontDir,
+    theme: currentLabelTheme
   });
   const labelPlateZ = pedestalDepth / 2;
-  const labelPlateY = -pedestalHeight - 0.10 - plateHeight * 0.5;
+  const labelPlateY = -pedestalHeight - 0.11 - plateHeight * 0.5;
   labelPlate.position.set(0, labelPlateY, labelPlateZ);
   root.add(labelPlate);
 
@@ -1462,7 +1574,7 @@ function buildContributionGraphScene(weeks) {
   controls.target.copy(centeredTarget);
   controls.update();
 
-  return { root, animator };
+  return { root, animator, labelPlate, redrawLabels };
 }
 
 async function rebuildScene() {
@@ -1479,6 +1591,8 @@ async function rebuildScene() {
   }
   activeContent = built.root;
   activeAnimator = built.animator;
+  activeLabelPlate = built.labelPlate || null;
+  activeLabelRedraw = built.redrawLabels || null;
   scene.add(activeContent);
   updateHudButtons();
 
@@ -1486,6 +1600,34 @@ async function rebuildScene() {
   renderer.render(scene, activeCamera);
   window.__RENDER_READY__ = true;
 }
+
+/**
+ * Switches date/month label typography between 'dark' (bright text) and 'light' (dark text) themes.
+ */
+window.__SET_LABEL_THEME__ = (theme) => {
+  currentLabelTheme = theme === 'light' ? 'light' : 'dark';
+  if (activeLabelRedraw) {
+    activeLabelRedraw(currentLabelTheme);
+  }
+  renderer.render(scene, activeCamera);
+};
+
+/**
+ * Controls layer visibility for headless dual-theme capture ('all' | 'scene' | 'labels').
+ */
+window.__SET_CAPTURE_LAYER__ = (layer) => {
+  if (!activeContent || !activeLabelPlate) return;
+  for (const child of activeContent.children) {
+    if (layer === 'labels') {
+      child.visible = child === activeLabelPlate;
+    } else if (layer === 'scene') {
+      child.visible = child !== activeLabelPlate;
+    } else {
+      child.visible = true;
+    }
+  }
+  renderer.render(scene, activeCamera);
+};
 
 /**
  * Deterministic animation hook used by headless frame capture (progress in [0, 1), or null to reset).

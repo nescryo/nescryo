@@ -737,9 +737,33 @@ function buildTrioShowcaseScene() {
 }
 
 /**
- * Builds a crisp high-DPI obsidian nameplate placed directly beneath the pedestal showing
- * each column's day number on row 1 and grouped month span labels on row 2.
- * High-contrast dark pill backing guarantees legibility on both GitHub Light and Dark themes.
+ * Creates a soft radial ambient-occlusion contact shadow texture so grounded chibis
+ * sit naturally on the dark pedestal without noisy glowing socket discs.
+ */
+function createContactShadowTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const grad = ctx.createRadialGradient(cx, cy, size * 0.06, cx, cy, size * 0.5);
+  grad.addColorStop(0, 'rgba(3, 6, 12, 0.72)');
+  grad.addColorStop(0.5, 'rgba(3, 6, 12, 0.34)');
+  grad.addColorStop(1, 'rgba(3, 6, 12, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
+ * Builds clean text-only date and month labels placed directly beneath the pedestal:
+ * row 1 shows each column's day number and row 2 shows muted grouped month labels.
  */
 function buildDateMonthPlate({
   recentDays,
@@ -749,7 +773,7 @@ function buildDateMonthPlate({
   frontDir
 }) {
   const canvasW = 2048;
-  const canvasH = 148;
+  const canvasH = 114;
   const plateHeight = plateWidth * (canvasH / canvasW);
 
   const canvas = document.createElement('canvas');
@@ -757,49 +781,14 @@ function buildDateMonthPlate({
   canvas.height = canvasH;
   const ctx = canvas.getContext('2d');
 
-  // Helper for rounded rectangle path
-  const roundRect = (x, y, w, h, r) => {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  };
-
-  // Sleek obsidian pill surface matching pedestal aesthetic
-  const pad = 4;
-  const grad = ctx.createLinearGradient(0, pad, 0, canvasH - pad);
-  grad.addColorStop(0, '#141c2e');
-  grad.addColorStop(1, '#0c111d');
-  roundRect(pad, pad, canvasW - pad * 2, canvasH - pad * 2, 22);
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-  ctx.stroke();
-
-  // Subtle horizontal divider separating Date row (top) and Month row (bottom)
-  const dividerY = 78;
-  ctx.beginPath();
-  ctx.moveTo(28, dividerY);
-  ctx.lineTo(canvasW - 28, dividerY);
-  ctx.lineWidth = 1.8;
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-  ctx.stroke();
-
   const worldXToPx = (wx) => ((wx + plateWidth * 0.5) / plateWidth) * canvasW;
-  const cellPx = (slotSpacing / plateWidth) * canvasW;
 
-  // Row 1: Date numbers centered precisely under each chibi column
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 40px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+  // Row 1: Date numbers centered precisely under each chibi column
+  // Neutral slate hues maintain crisp legibility on both GitHub Dark and Light themes without halo/card chrome
+  ctx.font = '600 38px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
   for (let i = 0; i < recentDays.length; i++) {
     const dayEntry = recentDays[i];
@@ -810,61 +799,41 @@ function buildDateMonthPlate({
     const royalTier = getRoyalTier(dayEntry?.count);
 
     if (royalTier === 'king') {
-      ctx.fillStyle = '#fda4af';
+      ctx.fillStyle = '#f43f5e';
     } else if (royalTier === 'crown') {
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = '#eab308';
     } else if ((dayEntry?.count || 0) > 0) {
-      ctx.fillStyle = '#f1f5f9';
+      ctx.fillStyle = '#8b9bb4';
     } else {
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = '#536278';
     }
 
-    ctx.fillText(String(parsed.day), px, 42);
+    ctx.fillText(String(parsed.day), px, 36);
   }
 
-  // Row 2: Grouped month labels + clean span accent lines beneath the dates
+  // Row 2: Muted grouped month labels beneath the dates (text-only, centered manually with tracking)
   const monthSpans = getMonthSpans(recentDays);
-  const monthRowY = 113;
-  ctx.font = '700 31px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const monthRowY = 86;
+  ctx.font = '600 24px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillStyle = '#68788f';
+
+  const drawTrackedCentered = (text, centerX, y, tracking) => {
+    const chars = Array.from(text);
+    const widths = chars.map((ch) => ctx.measureText(ch).width);
+    const totalW = widths.reduce((sum, w) => sum + w, 0) + tracking * Math.max(0, chars.length - 1);
+    let cursorX = centerX - totalW * 0.5;
+    for (let idx = 0; idx < chars.length; idx++) {
+      ctx.fillText(chars[idx], cursorX + widths[idx] * 0.5, y);
+      cursorX += widths[idx] + tracking;
+    }
+  };
 
   for (let sIdx = 0; sIdx < monthSpans.length; sIdx++) {
     const span = monthSpans[sIdx];
     const startPx = worldXToPx(offsetX + span.startIdx * slotSpacing);
     const endPx = worldXToPx(offsetX + span.endIdx * slotSpacing);
     const midPx = (startPx + endPx) * 0.5;
-    const spanLeft = startPx - cellPx * 0.42;
-    const spanRight = endPx + cellPx * 0.42;
-
-    const labelText = span.label.toUpperCase();
-    const textW = ctx.measureText(labelText).width;
-    const lineGap = 18;
-
-    // Flanking accent lines when the month span is wide enough
-    if (midPx - textW * 0.5 - lineGap > spanLeft + 14) {
-      ctx.beginPath();
-      ctx.moveTo(spanLeft, monthRowY);
-      ctx.lineTo(midPx - textW * 0.5 - lineGap, monthRowY);
-      ctx.moveTo(midPx + textW * 0.5 + lineGap, monthRowY);
-      ctx.lineTo(spanRight, monthRowY);
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
-      ctx.stroke();
-    }
-
-    // Subtle vertical tick marking the boundary between consecutive months
-    if (sIdx > 0) {
-      const boundaryPx = startPx - cellPx * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(boundaryPx, dividerY + 12);
-      ctx.lineTo(boundaryPx, canvasH - 16);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = '#7dd3fc';
-    ctx.fillText(labelText, midPx, monthRowY + 1);
+    drawTrackedCentered(span.label.toUpperCase(), midPx, monthRowY, 3.5);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -877,6 +846,7 @@ function buildDateMonthPlate({
     new THREE.MeshBasicMaterial({
       map: texture,
       transparent: true,
+      depthWrite: false,
       toneMapped: false
     })
   );
@@ -925,23 +895,20 @@ function buildContributionGraphScene(weeks) {
   pedestal.receiveShadow = true;
   root.add(pedestal);
 
-  const socketAccentMap = {
-    neru: '#f5c531',
-    rin: '#ffd438',
-    len: '#38bdf8',
-    teto: '#dc3558',
-    luka: '#f472b6',
-    miku: '#25d4cc'
-  };
-
-  const discGeo = new THREE.CylinderGeometry(0.55, 0.59, 0.04, 32);
+  const contactShadowGeo = new THREE.PlaneGeometry(1.14, 0.96);
+  contactShadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: createContactShadowTexture(),
+    transparent: true,
+    depthWrite: false
+  });
+  const baseFloorY = 0.003;
 
   const batches = {};
   for (const key of Object.keys(templates)) {
     batches[key] = [];
   }
   const animatedColumns = [];
-  const animatedDiscs = [];
 
   for (let i = 0; i < numCols; i++) {
     const dayEntry = recentDays[i];
@@ -950,41 +917,18 @@ function buildContributionGraphScene(weeks) {
     const dayRoster = getShuffledRosterForDay(dayEntry, i);
     const royalTier = getRoyalTier(dayEntry?.count);
 
-    const topChar = stackH > 0 ? pickCharacterForSlot(stackH - 1, stackH, currentPattern, dayRoster) : null;
-    let accentColor = topChar ? socketAccentMap[topChar] || '#818cf8' : '#0f172a';
-    let emissiveIntensity = stackH > 0 ? 0.36 : 0.08;
-    if (royalTier === 'crown') {
-      accentColor = '#f8c63d';
-      emissiveIntensity = 0.50;
-    } else if (royalTier === 'king') {
-      accentColor = '#ff335c';
-      emissiveIntensity = 0.58;
+    if (stackH > 0) {
+      const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+      contactShadow.position.set(x, 0.002, 0.04);
+      root.add(contactShadow);
     }
-
-    const discMat = new THREE.MeshStandardMaterial({
-      color: stackH > 0 ? '#1f2840' : '#161d2f',
-      emissive: accentColor,
-      emissiveIntensity,
-      roughness: 0.42
-    });
-    const disc = new THREE.Mesh(discGeo, discMat);
-    disc.position.set(x, 0.01, 0);
-    disc.receiveShadow = true;
-    root.add(disc);
-    animatedDiscs.push({
-      material: discMat,
-      baseEmissive: emissiveIntensity,
-      colIdx: i,
-      active: stackH > 0,
-      royalTier
-    });
 
     const columnSlots = [];
 
     for (let s = 0; s < stackH; s++) {
       const charKey = pickCharacterForSlot(s, stackH, currentPattern, dayRoster);
       const jitter = cellJitter(0, i, s);
-      const posY = 0.03 + s * stackStepY;
+      const posY = baseFloorY + s * stackStepY;
       const rotY = jitter * 0.11;
       const rotZ = jitter * 0.008;
 
@@ -1083,9 +1027,6 @@ function buildContributionGraphScene(weeks) {
   const animator = {
     reset() {
       resetRimLights();
-      for (const d of animatedDiscs) {
-        d.material.emissiveIntensity = d.baseEmissive;
-      }
       for (const col of animatedColumns) {
         for (const slot of col.slots) {
           const t = slot.transform;
@@ -1117,25 +1058,13 @@ function buildContributionGraphScene(weeks) {
     update(progress) {
       const omega = progress * Math.PI * 2;
 
-      // Keep studio rim lights steady in graph mode so static pedestal/nameplate pixels compress cleanly
+      // Keep studio rim lights steady in graph mode so static pedestal/label pixels compress cleanly
       resetRimLights();
-
-      // Subtle LED socket pulse on active columns only (inactive sockets stay static for WebP compression)
-      for (const d of animatedDiscs) {
-        if (d.active) {
-          const colPhase = d.colIdx * 0.42;
-          const wave = 0.5 + 0.5 * Math.sin(2 * omega - colPhase);
-          const boost = d.royalTier !== 'none' ? 0.36 : 0.24;
-          d.material.emissiveIntensity = d.baseEmissive * (0.86 + boost * wave);
-        } else {
-          d.material.emissiveIntensity = d.baseEmissive;
-        }
-      }
 
       // Per-chibi staggered micro-motions: blinking, arm waves, signature hair/prop motion & top mini-hops
       for (const col of animatedColumns) {
         let curX = col.baseX;
-        let curY = 0.03;
+        let curY = baseFloorY;
 
         for (const slot of col.slots) {
           const cfg = slot.animCfg;
@@ -1441,7 +1370,7 @@ function buildContributionGraphScene(weeks) {
 
   const frontDir = new THREE.Vector3(0, 0.132, 1.0).normalize();
 
-  // Crisp date & month nameplate aligned directly beneath the pedestal front edge
+  // Clean text-only date & month labels aligned directly beneath the pedestal front edge
   const { mesh: labelPlate, plateHeight } = buildDateMonthPlate({
     recentDays,
     plateWidth: pedestalWidth,
@@ -1450,15 +1379,15 @@ function buildContributionGraphScene(weeks) {
     frontDir
   });
   const labelPlateZ = pedestalDepth / 2;
-  const labelPlateY = -pedestalHeight - 0.18 - plateHeight * 0.5;
+  const labelPlateY = -pedestalHeight - 0.10 - plateHeight * 0.5;
   labelPlate.position.set(0, labelPlateY, labelPlateZ);
   root.add(labelPlate);
 
-  // Fixed reference 3D bounds for numCols x maxStack (including headroom for animated bounce, Royal Crown & bottom nameplate)
+  // Fixed reference 3D bounds for numCols x maxStack (including headroom for animated bounce, Royal Crown & bottom labels)
   const halfW = pedestalWidth / 2 + 0.35;
   const halfD = pedestalDepth / 2 + 0.20;
   const minBotY = labelPlateY - plateHeight * 0.5 - 0.08;
-  const maxTopY = 0.03 + maxStack * stackStepY + 0.82;
+  const maxTopY = baseFloorY + maxStack * stackStepY + 0.82;
   const corners = [
     new THREE.Vector3(-halfW, minBotY, -halfD),
     new THREE.Vector3(halfW, minBotY, -halfD),

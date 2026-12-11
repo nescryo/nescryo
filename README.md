@@ -58,9 +58,9 @@
 <br/>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="chibi-3d-contrib/output/profile-chibi-3d.webp" />
-  <source media="(prefers-color-scheme: light)" srcset="chibi-3d-contrib/output/profile-chibi-3d-light.webp" />
-  <img src="chibi-3d-contrib/output/profile-chibi-3d.webp" alt="Chibi 3D Contribution Graph" width="100%" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nescryo/chibi-3d-contrib/main/output/profile-chibi-3d.webp" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/nescryo/chibi-3d-contrib/main/output/profile-chibi-3d-light.webp" />
+  <img src="https://raw.githubusercontent.com/nescryo/chibi-3d-contrib/main/output/profile-chibi-3d.webp" alt="Chibi 3D Contribution Graph" width="100%" />
 </picture>
 
 <br/><br/>

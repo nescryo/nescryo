@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Premature optimization is the root of all evil."* — **Donald Knuth**
+>  *"The truth is not for all men, but for those who seek it."* — **Ayn Rand**
 
 </div>
 <!-- quote-end -->

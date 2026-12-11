@@ -50,7 +50,7 @@
     
 ---
     
-###  GitHub Stats
+###  Contributions
     
 <div align="center">
     

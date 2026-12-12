@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The truth is not for all men, but for those who seek it."* — **Ayn Rand**
+>  *"Be gentle with yourself. Think less and feel more. Be as happy as you can. You only have this moment."* — **Dan Millman**
 
 </div>
 <!-- quote-end -->

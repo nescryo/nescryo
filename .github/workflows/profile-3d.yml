@@ -1,0 +1,69 @@
+name: GitHub-Profile-3D-Contrib
+
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-3d-contrib
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    name: generate-chibi-3d-contrib
+    env:
+      TZ: "Asia/Jakarta"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: chibi-3d-contrib/package-lock.json
+
+      - name: Install dependencies
+        working-directory: chibi-3d-contrib
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: chibi-3d-contrib
+        run: npx playwright-core install chromium --with-deps
+
+      - name: Ensure Python Pillow (WebP) is available
+        run: |
+          if ! python3 -c "from PIL import Image, features; assert features.check('webp')" >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y python3-pil
+          fi
+
+      - name: Fetch GitHub contributions
+        working-directory: chibi-3d-contrib
+        env:
+          GITHUB_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+          USERNAME: ${{ github.repository_owner }}
+        run: npm run fetch
+
+      - name: Render Chibi 3D contribution graph
+        working-directory: chibi-3d-contrib
+        run: npm run render:profile
+
+      - name: Commit & Push
+        run: |
+          git config user.name "nescryo"
+          git config user.email "muhammadryo15@gmail.com"
+          git add chibi-3d-contrib/public/contrib-data.json chibi-3d-contrib/output/profile-chibi-3d.png chibi-3d-contrib/output/profile-chibi-3d-light.png chibi-3d-contrib/output/profile-chibi-3d.webp chibi-3d-contrib/output/profile-chibi-3d-light.webp
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: update chibi 3d contrib"
+          git push

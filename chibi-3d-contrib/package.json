@@ -1,0 +1,21 @@
+{
+  "name": "chibi-3d-contrib",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "fetch": "node scripts/fetch-github.mjs",
+    "render": "node scripts/render.mjs",
+    "render:profile": "node scripts/render.mjs --profile-only",
+    "render:anim": "node scripts/render.mjs --anim-only"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.51.1",
+    "vite": "^6.2.0"
+  }
+}

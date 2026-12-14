@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The biggest room in the world is the room for improvement."* — **Unknown**
+>  *"The world is not perfect. But it is there for us, doing the best it can."* — **Roy Mustang (Fullmetal Alchemist)**
 
 </div>
 <!-- quote-end -->

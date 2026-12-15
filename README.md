@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The world is not perfect. But it is there for us, doing the best it can."* — **Roy Mustang (Fullmetal Alchemist)**
+>  *"Whenever people agree with me I always feel I must be wrong."* — **Oscar Wilde**
 
 </div>
 <!-- quote-end -->

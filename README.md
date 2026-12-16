@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Whenever people agree with me I always feel I must be wrong."* — **Oscar Wilde**
+>  *"Growing up is losing some illusions, in order to acquire others."* — **Virginia Woolf**
 
 </div>
 <!-- quote-end -->

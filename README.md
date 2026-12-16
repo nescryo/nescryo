@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Growing up is losing some illusions, in order to acquire others."* — **Virginia Woolf**
+>  *"Walking on water and developing software from a specification are easy if both are frozen."* — **Edward V. Berard**
 
 </div>
 <!-- quote-end -->

@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Walking on water and developing software from a specification are easy if both are frozen."* — **Edward V. Berard**
+>  *"The goal is not to be perfect by the end, the goal is to be better today."* — **Simon Sinek**
 
 </div>
 <!-- quote-end -->

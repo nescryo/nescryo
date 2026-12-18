@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The goal is not to be perfect by the end, the goal is to be better today."* — **Simon Sinek**
+>  *"Fears are nothing more than a state of mind."* — **Napoleon Hill**
 
 </div>
 <!-- quote-end -->

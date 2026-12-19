@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Fears are nothing more than a state of mind."* — **Napoleon Hill**
+>  *"Don't give up the fight, Stand up for your rights."* — **Bob Marley**
 
 </div>
 <!-- quote-end -->

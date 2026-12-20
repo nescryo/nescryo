@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Don't give up the fight, Stand up for your rights."* — **Bob Marley**
+>  *"Whether a fish lives in a clear stream or a water ditch, so long as it continues swimming forward, it will grow up beautifully."* — **Koro-sensei (Assassination Classroom)**
 
 </div>
 <!-- quote-end -->

@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Walking on water and developing software from a specification are easy if both are frozen."* — **Edward V. Berard**
+>  *"Hard work is worthless for those that don't believe in themselves."* — **Naruto Uzumaki**
 
 </div>
 <!-- quote-end -->

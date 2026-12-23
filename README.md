@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Hard work is worthless for those that don't believe in themselves."* — **Naruto Uzumaki**
+>  *"The ticket to the future is always open."* — **Vash the Stampede (Trigun)**
 
 </div>
 <!-- quote-end -->

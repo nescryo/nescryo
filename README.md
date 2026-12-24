@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"The ticket to the future is always open."* — **Vash the Stampede (Trigun)**
+>  *"Every saint has a past, and every sinner has a future."* — **Oscar Wilde**
 
 </div>
 <!-- quote-end -->

@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Every saint has a past, and every sinner has a future."* — **Oscar Wilde**
+>  *"Talk is cheap. Show me the code."* — **Linus Torvalds**
 
 </div>
 <!-- quote-end -->

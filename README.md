@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Talk is cheap. Show me the code."* — **Linus Torvalds**
+>  *"Be as simple as you can be; you will be astonished to see how uncomplicated and happy your life can become."* — **Paramahansa Yogananda**
 
 </div>
 <!-- quote-end -->

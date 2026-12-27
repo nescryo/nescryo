@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Be as simple as you can be; you will be astonished to see how uncomplicated and happy your life can become."* — **Paramahansa Yogananda**
+>  *"Everyone has a sense of humor. If you don't laugh at jokes, you probably laugh at opinions."* — **Criss Jami**
 
 </div>
 <!-- quote-end -->

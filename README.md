@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Everyone has a sense of humor. If you don't laugh at jokes, you probably laugh at opinions."* — **Criss Jami**
+>  *"A flower falls, even though we love it; and a weed grows, even though we do not love it."* — **Dogen**
 
 </div>
 <!-- quote-end -->

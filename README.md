@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"A flower falls, even though we love it; and a weed grows, even though we do not love it."* — **Dogen**
+>  *"If you just submit to fate, that's the end of it."* — **C.C. (Code Geass)**
 
 </div>
 <!-- quote-end -->

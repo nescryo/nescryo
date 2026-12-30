@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"If you just submit to fate, that's the end of it."* — **C.C. (Code Geass)**
+>  *"Hard work is worthless for those that don't believe in themselves."* — **Naruto Uzumaki**
 
 </div>
 <!-- quote-end -->

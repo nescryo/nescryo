@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Hard work is worthless for those that don't believe in themselves."* — **Naruto Uzumaki**
+>  *"Before software can be reusable it first has to be usable."* — **Ralph Johnson**
 
 </div>
 <!-- quote-end -->

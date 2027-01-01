@@ -14,7 +14,7 @@
 <!-- quote-start -->
 <div align="center">
 
->  *"Before software can be reusable it first has to be usable."* — **Ralph Johnson**
+>  *"Push through the pain, giving up hurts more."* — **Vegeta (Dragon Ball)**
 
 </div>
 <!-- quote-end -->
